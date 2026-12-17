@@ -1,0 +1,220 @@
+{
+  "name": "fake-type-next",
+  "displayName": "Fake Type Next",
+  "description": "面向 VS Code / Cursor 的预设输入演示扩展：代码映射、伪终端回放，并与原生代码补全协同",
+  "version": "0.3.0",
+  "publisher": "fake-type-next",
+  "author": "fake-type-next contributors",
+  "contributors": [
+    {
+      "name": "tianxiaoyu666",
+      "url": "https://github.com/tianxiaoyu666/fake-type"
+    }
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/lkx0793/fake-type-next"
+  },
+  "homepage": "https://github.com/lkx0793/fake-type-next#readme",
+  "bugs": {
+    "url": "https://github.com/lkx0793/fake-type-next/issues"
+  },
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "*"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "fakeType",
+          "title": "Fake Type Next",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "fakeType": [
+        {
+          "type": "webview",
+          "id": "fakeTypePasteArea",
+          "name": "代码映射"
+        },
+        {
+          "id": "fakeTypeFiles",
+          "name": "已添加映射"
+        },
+        {
+          "type": "webview",
+          "id": "fakeTypeTerminal",
+          "name": "终端命令"
+        },
+        {
+          "id": "fakeTypeTerminalCommands",
+          "name": "已添加命令"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "fakeType.toggle",
+          "title": "Fake Type Next: 切换启用/禁用",
+        "icon": "$(debug-pause)"
+      },
+      {
+        "command": "fakeType.setFromClipboard",
+          "title": "Fake Type Next: 从剪贴板加载（当前文件）",
+        "icon": "$(clippy)"
+      },
+      {
+        "command": "fakeType.reset",
+          "title": "Fake Type Next: 重置到开头",
+        "icon": "$(debug-restart)"
+      },
+      {
+        "command": "fakeType.clearAll",
+          "title": "Fake Type Next: 清除所有映射",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "fakeType.deleteMapping",
+        "title": "删除映射",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "fakeType.resetMapping",
+        "title": "重置进度",
+        "icon": "$(debug-restart)"
+      },
+      {
+        "command": "fakeType.openDemoTerminal",
+          "title": "Fake Type Next: 打开演示终端",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "fakeType.deleteTerminalCommand",
+        "title": "删除命令",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "fakeType.resetTerminalCommands",
+        "title": "重置进度",
+        "icon": "$(debug-restart)"
+      },
+      {
+        "command": "fakeType.clearAllTerminalCommands",
+        "title": "清除所有命令",
+        "icon": "$(trash)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "fakeType.toggle",
+          "when": "view == fakeTypeFiles",
+          "group": "navigation@1"
+        },
+        {
+          "command": "fakeType.clearAll",
+          "when": "view == fakeTypeFiles",
+          "group": "navigation@2"
+        },
+        {
+          "command": "fakeType.openDemoTerminal",
+          "when": "view == fakeTypeTerminalCommands",
+          "group": "navigation@1"
+        },
+        {
+          "command": "fakeType.resetTerminalCommands",
+          "when": "view == fakeTypeTerminalCommands",
+          "group": "navigation@2"
+        },
+        {
+          "command": "fakeType.clearAllTerminalCommands",
+          "when": "view == fakeTypeTerminalCommands",
+          "group": "navigation@3"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "fakeType.resetMapping",
+          "when": "view == fakeTypeFiles && viewItem == fileMapping",
+          "group": "inline@1"
+        },
+        {
+          "command": "fakeType.deleteMapping",
+          "when": "view == fakeTypeFiles && viewItem == fileMapping",
+          "group": "inline@2"
+        },
+        {
+          "command": "fakeType.deleteTerminalCommand",
+          "when": "view == fakeTypeTerminalCommands && viewItem == terminalCommand",
+          "group": "inline@1"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "fakeType.typeTab",
+        "key": "tab",
+        "when": "editorTextFocus && fakeType.active && !editorReadonly && !editorTabMovesFocus && !suggestWidgetVisible && !inlineSuggestionVisible && !inlineEditIsVisible && !inSnippetMode"
+      },
+      {
+        "command": "fakeType.typeEnter",
+        "key": "enter",
+        "when": "editorTextFocus && fakeType.active && !editorReadonly && !suggestWidgetVisible && !inSnippetMode"
+      },
+      {
+        "command": "fakeType.toggle",
+        "key": "ctrl+f2",
+        "mac": "cmd+f2",
+        "when": "editorTextFocus"
+      },
+      {
+        "command": "fakeType.reset",
+        "key": "ctrl+alt+r",
+        "mac": "cmd+alt+r",
+        "when": "editorTextFocus && fakeType.mapped"
+      }
+    ],
+    "configuration": {
+        "title": "Fake Type Next",
+      "properties": {
+        "fakeType.toggleShortcut": {
+          "type": "string",
+          "default": "ctrl+f2",
+          "description": "切换启用/禁用的快捷键（修改后需要在 键盘快捷方式 中手动更新）。注意：请避免与 VS Code 内置快捷键冲突，如 F2（重命名）、Ctrl+F2（选择所有匹配项）等。"
+        },
+        "fakeType.autoTriggerCompletions": {
+          "type": "boolean",
+          "default": true,
+          "description": "假打字插入代码后自动请求 VS Code 的代码提示、参数提示和内联补全。建议在设置中开启 editor.quickSuggestions 以获得原生体验。关闭此项后仍可按 Ctrl+Space 手动触发提示。"
+        },
+        "fakeType.showPresetCompletionLabel": {
+          "type": "boolean",
+          "default": false,
+          "description": "在补全列表中显示“Fake Type Next · 预设代码”来源标注。默认关闭：仍然优先推荐并预选即将展示的预设代码，只是不显示该字样及其悬浮说明。"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "test": "npm run compile && node --test test/typing.test.js test/sync.test.js test/completion.test.js test/package.test.js",
+    "test:integration": "node test/integration/run.js",
+    "watch": "tsc -watch -p ./"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.80.0",
+    "@types/node": "^18.0.0",
+    "typescript": "^5.0.0"
+  }
+}

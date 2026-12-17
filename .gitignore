@@ -1,0 +1,12 @@
+node_modules/
+out/
+*.vsix
+!fake-type-0.1.0.vsix
+!fake-type-0.1.1.vsix
+.vscode-test/
+.test-runs/
+*.log
+NVIDIA Corporation/
+
+# 动画制作过程文件
+demo-video/
