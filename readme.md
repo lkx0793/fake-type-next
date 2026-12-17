@@ -2,6 +2,8 @@
 
 **Fake Type Next（`fake-type-next`）是一个面向 VS Code / Cursor 的预设输入演示扩展。** 它把准备好的代码映射到编辑区，把终端命令与输出映射到伪终端，再根据真实按键逐步呈现预设内容。假打字过程中可使用 VS Code 原生代码补全、参数提示和内联建议，用于功能演示、录屏、教学素材制作和预设工作流展示。
 
+> **原作者与上游仓库：[tianxiaoyu666/fake-type](https://github.com/tianxiaoyu666/fake-type)**（作者：[tianxiaoyu666](https://github.com/tianxiaoyu666)）。本项目基于上游 `fake-type` 修改和扩展，是独立维护的衍生项目，不是上游官方版本；上游版权与 MIT 许可证完整保留，详见 [NOTICE.md](./NOTICE.md) 与 [LICENSE.txt](./LICENSE.txt)。
+
 ![Fake Type Next 功能演示](media/demo.gif)
 
 ## 功能特性
