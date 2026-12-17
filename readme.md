@@ -4,7 +4,9 @@
 
 > **原作者与上游仓库：[tianxiaoyu666/fake-type](https://github.com/tianxiaoyu666/fake-type)**（作者：[tianxiaoyu666](https://github.com/tianxiaoyu666)）。本项目基于上游 `fake-type` 修改和扩展，是独立维护的衍生项目，不是上游官方版本；上游版权与 MIT 许可证完整保留，详见 [NOTICE.md](./NOTICE.md) 与 [LICENSE.txt](./LICENSE.txt)。
 
-![Fake Type Next 功能演示](media/demo.gif)
+![Fake Type Next v0.3.0 真实 VS Code 演示：预设 consoleReport 优先预选、接受后自动续打，并保持原生补全协同](media/demo.gif)
+
+<sub>真实 VS Code 扩展宿主录屏（1280×720，约 16.6 秒）：输入 `conso` 后预设候选 `consoleReport` 优先预选且不显示来源标注；接受预选后自动续打，原生补全弹窗照常出现，最终 179 个字符完整呈现、侧栏进度归零。</sub>
 
 ## 功能特性
 
