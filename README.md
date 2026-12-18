@@ -19,12 +19,13 @@ Fake Type Next 是一个 VS Code 扩展。你可以先把要展示的代码放�
 - **展示 VS Code 原生代码提示**：假装在打字的同时，补全列表、函数参数提示、灰色的行内建议都还能正常用。
 - **演示终端过程**：提前把命令和输出写好，按键时逐字出现在一个演示终端里。
 - **同时准备多份稿子**：每个文件可以有自己的内容，各自记住进度，关掉 VS Code 再打开也还在。
+- **一键还原完整代码**：演到一半时按一下快捷键，把当前文件里的假打字片段一次性补成完整稿子，文件里其他内容不受影响。
 
 ## 安装
 
 需要 **VS Code 1.80 或更新版本**。
 
-1. 打开 [Releases](https://github.com/lkx0793/fake-type-next/releases/latest)，下载 `fake-type-next-0.3.0.vsix`。
+1. 打开 [Releases](https://github.com/lkx0793/fake-type-next/releases/latest)，下载 `fake-type-next-0.4.0.vsix`。
 2. 打开 VS Code，按 `Ctrl+Shift+X` 进入扩展页面。
 3. 点击扩展页面右上角的 `...`，选择 **从 VSIX 安装…**。
 4. 选中刚才下载的文件，按提示重新加载窗口。
@@ -32,7 +33,7 @@ Fake Type Next 是一个 VS Code 扩展。你可以先把要展示的代码放�
 也可以在终端里安装：
 
 ```bash
-code --install-extension fake-type-next-0.3.0.vsix --force
+code --install-extension fake-type-next-0.4.0.vsix --force
 ```
 
 ## 三步开始演示
@@ -55,6 +56,7 @@ code --install-extension fake-type-next-0.3.0.vsix --force
 
 - 按 `Ctrl+F2`（macOS 为 `Cmd+F2`）：暂停或继续。
 - 按 `Ctrl+Alt+R`（macOS 为 `Cmd+Alt+R`）：把当前脚本的进度退回开头，**不会删除文档里已经出现的文字**。
+- 按 `Ctrl+Alt+Shift+R`（macOS 为 `Cmd+Alt+Shift+R`）：一键还原当前文件的全部代码，把假打字片段一次性补成完整稿子，保留文件中原有的其他内容。这个操作可以用 `Ctrl+Z` 撤回；快捷键可在「键盘快捷方式」中搜索 `fakeType.restoreAll` 自定义。
 - 稿子全部演完后，它会进入防误触状态，防止最后手滑多打字符；暂停或重置后就能继续正常编辑。
 
 ## 假打字时，VS Code 的代码提示照常能用
@@ -106,7 +108,7 @@ code --install-extension fake-type-next-0.3.0.vsix --force
 | 状态栏「N 字符」 | 当前稿子还剩多少内容没演完 |
 | 状态栏「已完成」 | 稿子已经全部出现，正在防误触锁定中 |
 
-启用、暂停、重置都不会弹通知或确认框，免得录屏时被打断；看侧边栏和底部状态栏就知道了。
+启用、暂停、重置和还原全部代码都不会弹通知或确认框，免得录屏时被打断；看侧边栏和底部状态栏就知道了。
 
 ## 可选设置：不改也能正常用
 
@@ -116,7 +118,7 @@ code --install-extension fake-type-next-0.3.0.vsix --force
 |---|---|---|
 | `fakeType.autoTriggerCompletions` | 开 | 假打字时要不要自动叫出 VS Code 的代码提示。关掉后仍可按 `Ctrl+Space` 手动打开。 |
 | `fakeType.showPresetCompletionLabel` | 关 | 是否在补全项旁边显示 `Fake Type Next · 预设代码` 小标签。关着也照样把预设候选排在前面并选中。 |
-| `fakeType.toggleShortcut` | `ctrl+f2` | 只改侧边栏里显示的快捷键提示文字。要真正换按键，请到「键盘快捷方式」里搜索 `fakeType.toggle` 重新绑定；重置脚本对应的是 `fakeType.reset`。 |
+| `fakeType.toggleShortcut` | `ctrl+f2` | 只改侧边栏里显示的快捷键提示文字。要真正换按键，请到「键盘快捷方式」里搜索 `fakeType.toggle` 重新绑定；重置脚本对应 `fakeType.reset`，一键还原全部代码对应 `fakeType.restoreAll`。 |
 
 自动提示是否出现，也会听 VS Code 自己的设置。如果同一个文件里你手打时本来就不弹补全，假打字时也可能不自动弹；这时直接按 `Ctrl+Space` 就行。
 
@@ -149,6 +151,10 @@ code --install-extension fake-type-next-0.3.0.vsix --force
 **为什么切换时没有提示弹出来？**
 
 因为它是故意静默的，避免演示时被通知打断。请看侧边栏左侧的小圆点或底部状态栏。
+
+**演到一半想马上看到完整代码怎么办？**
+
+按 `Ctrl+Alt+Shift+R`（macOS 为 `Cmd+Alt+Shift+R`）。它只会把当前文件里由假打字产生的片段替换为完整预设，不会删除文件里的其他内容；还原后进度标记为已完成。这次编辑可以用 `Ctrl+Z` 撤回，也可以在「键盘快捷方式」里搜索 `fakeType.restoreAll` 换一个更顺手的按键。
 
 **在 Cursor 等编辑器里能用吗？**
 
@@ -187,7 +193,7 @@ npm run watch            # 边改边编译
 npm test                 # 单元测试和包信息检查
 npm run test:integration # 在隔离配置的真实 VS Code 里跑集成测试
 
-npx --yes @vscode/vsce package --allow-star-activation --out ..\fake-type-next-0.3.0.vsix
+npx --yes @vscode/vsce package --allow-star-activation --out ..\fake-type-next-0.4.0.vsix
 ```
 
 如果集成测试找不到 VS Code，可以手动告诉它在哪里：
@@ -197,11 +203,11 @@ $env:VSCODE_EXECUTABLE = "C:\Path\To\Microsoft VS Code\Code.exe"
 npm run test:integration
 ```
 
-当前测试基线是 52 项单元/包测试和 14 项真实扩展宿主集成测试，覆盖原生补全、参数提示、预设候选优先、来源标签、完成锁定、撤销、重置以及自动换行等情况。
+当前测试基线是 54 项单元/包测试和 15 项真实扩展宿主集成测试，覆盖原生补全、参数提示、预设候选优先、来源标签、完成锁定、撤销、重置、一键还原全部代码以及自动换行等情况。
 
 ### 命令面板里的入口
 
-按 `Ctrl+Shift+P`，搜索 `Fake Type Next`，可以找到：切换启用/禁用、从剪贴板加载到当前文件、重置当前脚本、清除所有映射、打开演示终端。侧边栏的每个列表项旁边还有删除当前映射、重置进度、删除命令、清空命令等小按钮。**「清除所有映射」和「清除所有命令」会删掉对应的稿子，不确定时先别点。**
+按 `Ctrl+Shift+P`，搜索 `Fake Type Next`，可以找到：切换启用/禁用、从剪贴板加载到当前文件、重置当前脚本、一键还原当前文件的全部代码、清除所有映射、打开演示终端。侧边栏的每个列表项旁边还有删除当前映射、重置进度、删除命令、清空命令等小按钮。**「清除所有映射」和「清除所有命令」会删掉对应的稿子，不确定时先别点。**
 
 ### 更细的行为约定
 
@@ -209,6 +215,7 @@ npm run test:integration
 - 内置的 `Tab`、`Enter` 接管只在扩展已启用、文件可编辑、已有映射，并且没有原生补全列表、行内建议、代码片段会话等需要 VS Code 自己处理的情况时生效。
 - 写入后自动请求补全的时机包括标识符、成员访问 `.`、`@`、`#`，以及输入 `(`、`,`、`<` 时的参数提示；是否真正显示由 VS Code、当前语言和编辑器设置决定。
 - 映射内容、当前进度和终端预设会自动保存；重置进度只改“演到哪里”，不会删文档里已经出现的文字。
+- 一键还原只把当前文件里由假打字产生的片段替换为完整预设，文件里的其他内容保持不变；还原后会形成独立的撤销步骤，按 `Ctrl+Z` 可以回到还原前的状态。
 
 </details>
 

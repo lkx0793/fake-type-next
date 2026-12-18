@@ -1,6 +1,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { applyDocumentEol, findPresetIndex, reconcileTypedRegion } = require('../out/sync');
+const {
+    applyDocumentEol,
+    findPresetIndex,
+    normalizedOffsetToDocumentOffset,
+    reconcileTypedRegion
+} = require('../out/sync');
 
 test('empty input or empty preset never advances', () => {
     assert.equal(findPresetIndex('', 'abc'), 0);
@@ -51,6 +56,19 @@ test('uses the document EOL only for inserted multiline units', () => {
     assert.equal(applyDocumentEol('\n    ', '\r\n'), '\r\n    ');
     assert.equal(applyDocumentEol('\n    ', '\n'), '\n    ');
     assert.equal(applyDocumentEol('', '\r\n'), '');
+});
+
+test('maps normalized offsets back to CRLF document offsets', () => {
+    const crlf = 'abc\r\ndef\r\n\r\nghi';
+    assert.equal(normalizedOffsetToDocumentOffset(crlf, 0), 0);
+    assert.equal(normalizedOffsetToDocumentOffset(crlf, 3), 3);
+    // The normalized offset after "abc\n" is 4; the raw offset is 5.
+    assert.equal(normalizedOffsetToDocumentOffset(crlf, 4), 5);
+    assert.equal(normalizedOffsetToDocumentOffset(crlf, 8), 10);
+    assert.equal(normalizedOffsetToDocumentOffset(crlf, 999), crlf.length);
+
+    const lf = 'abc\ndef';
+    assert.equal(normalizedOffsetToDocumentOffset(lf, 4), 4);
 });
 
 test('a longer native completion advances over its matching prefix and keeps its extra text out of progress', () => {

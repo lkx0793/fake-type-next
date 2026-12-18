@@ -2,7 +2,7 @@
   "name": "fake-type-next",
   "displayName": "Fake Type Next",
   "description": "面向 VS Code / Cursor 的预设输入演示扩展：代码映射、伪终端回放，并与原生代码补全协同",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "fake-type-next",
   "author": "fake-type-next contributors",
   "contributors": [
@@ -79,6 +79,11 @@
         "icon": "$(debug-restart)"
       },
       {
+        "command": "fakeType.restoreAll",
+        "title": "Fake Type Next: 还原当前文件的全部代码",
+        "icon": "$(check-all)"
+      },
+      {
         "command": "fakeType.clearAll",
           "title": "Fake Type Next: 清除所有映射",
         "icon": "$(trash)"
@@ -122,9 +127,14 @@
           "group": "navigation@1"
         },
         {
+          "command": "fakeType.restoreAll",
+          "when": "view == fakeTypeFiles && fakeType.mapped",
+          "group": "navigation@2"
+        },
+        {
           "command": "fakeType.clearAll",
           "when": "view == fakeTypeFiles",
-          "group": "navigation@2"
+          "group": "navigation@3"
         },
         {
           "command": "fakeType.openDemoTerminal",
@@ -181,6 +191,12 @@
         "command": "fakeType.reset",
         "key": "ctrl+alt+r",
         "mac": "cmd+alt+r",
+        "when": "editorTextFocus && fakeType.mapped"
+      },
+      {
+        "command": "fakeType.restoreAll",
+        "key": "ctrl+alt+shift+r",
+        "mac": "cmd+alt+shift+r",
         "when": "editorTextFocus && fakeType.mapped"
       }
     ],

@@ -8,7 +8,11 @@ import {
     resolveTabSize
 } from './typing';
 import { CompletionAction, getCompletionAction, getPresetCompletion } from './completion';
-import { applyDocumentEol, reconcileTypedRegion } from './sync';
+import {
+    applyDocumentEol,
+    normalizedOffsetToDocumentOffset,
+    reconcileTypedRegion
+} from './sync';
 
 let statusBarItem: vscode.StatusBarItem;
 let enabled = true;
@@ -28,10 +32,14 @@ function formatKeybindingDisplay(key: string): string {
         .replace(/\+/g, '+');
 }
 
-// 获取 fakeType.toggle 命令的当前快捷键
-function getToggleKeybinding(): string {
-    const defaultKey = process.platform === 'darwin' ? 'Cmd+F2' : 'Ctrl+F2';
-    
+function defaultKeybinding(windowsKey: string, macKey: string): string {
+    return process.platform === 'darwin' ? macKey : windowsKey;
+}
+
+// 读取某个公开命令在用户 keybindings.json 中的第一个按键绑定。
+// 没有自定义绑定时返回贡献的默认值；默认值本身仍然可以在
+// “键盘快捷方式”界面中像其他命令一样重新绑定。
+function getCommandKeybinding(commandId: string, defaultKey: string): string {
     try {
         // 尝试读取用户的 keybindings.json
         const homeDir = process.env.HOME || process.env.USERPROFILE || '';
@@ -55,7 +63,7 @@ function getToggleKeybinding(): string {
                     const keybindings = JSON.parse(cleanContent);
                     if (Array.isArray(keybindings)) {
                         for (const binding of keybindings) {
-                            if (binding.command === 'fakeType.toggle' && binding.key) {
+                            if (binding.command === commandId && binding.key) {
                                 return formatKeybindingDisplay(binding.key);
                             }
                         }
@@ -68,17 +76,38 @@ function getToggleKeybinding(): string {
     } catch {
         // 读取失败，使用默认值
     }
-    
+
     return defaultKey;
+}
+
+// 获取 fakeType.toggle 命令的当前快捷键
+function getToggleKeybinding(): string {
+    return getCommandKeybinding(
+        'fakeType.toggle',
+        defaultKeybinding('Ctrl+F2', 'Cmd+F2')
+    );
+}
+
+// 获取 fakeType.restoreAll 命令的当前快捷键
+function getRestoreKeybinding(): string {
+    return getCommandKeybinding(
+        'fakeType.restoreAll',
+        defaultKeybinding('Ctrl+Alt+Shift+R', 'Cmd+Alt+Shift+R')
+    );
+}
+
+function getKeybindingMessage() {
+    return {
+        type: 'updateKeybinding',
+        keybinding: getToggleKeybinding(),
+        restoreKeybinding: getRestoreKeybinding()
+    };
 }
 
 // 更新 WebView 中的快捷键显示
 function updateWebviewKeybinding() {
     if (webviewView) {
-        webviewView.webview.postMessage({
-            type: 'updateKeybinding',
-            keybinding: getToggleKeybinding()
-        });
+        webviewView.webview.postMessage(getKeybindingMessage());
     }
 }
 
@@ -147,6 +176,104 @@ function resetFileProgress(fileContent: FileContent) {
     fileContent.observedRegion = undefined;
     fileContent.observedMatched = undefined;
     fileContent.observedConsumed = undefined;
+}
+
+// 将当前文件中由假打字产生的片段替换为完整预设，并标记为已完成。
+// 文件里预设之外的原有内容（例如文件头的注释）保持不变。
+async function restoreFileContent(
+    editor: vscode.TextEditor,
+    fileContent: FileContent
+): Promise<boolean> {
+    // 文档变更事件是异步派发的，刚打出的最后一个字符可能还没有进入
+    // observedRegion。先按当前光标刷新一次，避免还原时漏掉这段字符。
+    syncContentIndex();
+
+    const document = editor.document;
+    const content = fileContent.content;
+    const eol = document.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n';
+    const rawText = document.getText();
+    const normalizedDocument = normalizeLineEndings(rawText);
+    const normalizedCaret = normalizeLineEndings(document.getText(
+        new vscode.Range(new vscode.Position(0, 0), editor.selection.active)
+    )).length;
+    const progress = Math.min(Math.max(0, fileContent.index), content.length);
+
+    let start: number;
+    let end: number;
+    const anchor = fileContent.anchor;
+    if (anchor === undefined || anchor < 0 || anchor > normalizedDocument.length) {
+        // 还没开始打字，或重新打开文件后没有内存锚点：沿用同步逻辑，
+        // 以“光标 - 已输出字符数”作为假打字片段的起点。
+        start = Math.max(0, normalizedCaret - progress);
+        end = normalizedCaret;
+    } else {
+        start = anchor;
+        if (fileContent.observedRegion !== undefined) {
+            end = Math.min(
+                normalizedDocument.length,
+                start + fileContent.observedRegion.length
+            );
+            // 暂停时手动编辑可能使快照过期；不再吻合时退回光标估算，
+            // 避免覆盖与假打字无关的内容。
+            if (normalizedDocument.slice(start, end) !== fileContent.observedRegion) {
+                start = Math.max(0, normalizedCaret - progress);
+                end = normalizedCaret;
+            }
+        } else {
+            end = normalizedCaret;
+        }
+    }
+    if (end < start) {
+        end = start;
+    }
+
+    const startOffset = normalizedOffsetToDocumentOffset(rawText, start);
+    const endOffset = normalizedOffsetToDocumentOffset(rawText, end);
+    const replacement = applyDocumentEol(content, eol);
+    const previous = {
+        index: fileContent.index,
+        anchor: fileContent.anchor,
+        observedRegion: fileContent.observedRegion,
+        observedMatched: fileContent.observedMatched,
+        observedConsumed: fileContent.observedConsumed
+    };
+    const completed = {
+        index: content.length,
+        anchor: start,
+        observedRegion: content,
+        observedMatched: new Array<boolean>(content.length).fill(true),
+        observedConsumed: content.length
+    };
+
+    // 编辑前先把内存状态标记为完整输出，避免变更监听器把这次替换
+    // 误认为外部修改而回退进度。
+    Object.assign(fileContent, completed);
+
+    const success = await editor.edit(editBuilder => {
+        editBuilder.replace(
+            new vscode.Range(document.positionAt(startOffset), document.positionAt(endOffset)),
+            replacement
+        );
+    }, { undoStopBefore: true, undoStopAfter: true });
+
+    if (!success) {
+        Object.assign(fileContent, previous);
+        return false;
+    }
+
+    const restoredEnd = document.positionAt(startOffset + replacement.length);
+    editor.selection = new vscode.Selection(restoredEnd, restoredEnd);
+    editor.revealRange(
+        new vscode.Range(restoredEnd, restoredEnd),
+        vscode.TextEditorRevealType.Default
+    );
+
+    // 文档变更事件可能异步触发；光标就位后再确认一次完成状态。
+    Object.assign(fileContent, completed);
+    saveData();
+    treeDataProvider.refresh();
+    updateStatusBar();
+    return true;
 }
 
 // 当前选中的目标文件
@@ -453,15 +580,16 @@ class PasteAreaViewProvider implements vscode.WebviewViewProvider {
                     break;
 
                 case 'getKeybinding':
-                    webviewView?.webview.postMessage({
-                        type: 'updateKeybinding',
-                        keybinding: getToggleKeybinding()
-                    });
+                    updateWebviewKeybinding();
                     break;
 
                 case 'openKeybindings':
-                    // 打开键盘快捷方式设置，并搜索 fakeType.toggle
-                    vscode.commands.executeCommand('workbench.action.openGlobalKeybindings', 'fakeType.toggle');
+                    // 打开键盘快捷方式设置，并搜索对应的公开命令。
+                    // 只接受本扩展自己的两个命令，避免 WebView 传入任意命令 ID。
+                    vscode.commands.executeCommand(
+                        'workbench.action.openGlobalKeybindings',
+                        data.command === 'fakeType.restoreAll' ? 'fakeType.restoreAll' : 'fakeType.toggle'
+                    );
                     // 延迟刷新快捷键显示（用户可能修改了）
                     setTimeout(() => {
                         updateWebviewKeybinding();
@@ -653,6 +781,7 @@ class PasteAreaViewProvider implements vscode.WebviewViewProvider {
         <button class="toggle-btn pause" id="toggleBtn" onclick="toggleFakeType()">⏸ 暂停</button>
     </div>
     <div class="shortcut-hint">快捷键: <span id="keybindingText">Ctrl+F2</span> (<span class="shortcut-link" onclick="openKeybindings()">修改</span>)</div>
+    <div class="shortcut-hint">还原全部代码: <span id="restoreKeybindingText">Ctrl+Alt+Shift+R</span> (<span class="shortcut-link" onclick="openKeybindings('fakeType.restoreAll')">修改</span>)</div>
 
     <div class="section" style="margin-top: 12px;">
         <div class="label">1. 选择目标文件</div>
@@ -715,8 +844,8 @@ class PasteAreaViewProvider implements vscode.WebviewViewProvider {
             vscode.postMessage({ type: 'toggle' });
         }
 
-        function openKeybindings() {
-            vscode.postMessage({ type: 'openKeybindings' });
+        function openKeybindings(command) {
+            vscode.postMessage({ type: 'openKeybindings', command: command || 'fakeType.toggle' });
         }
 
         function updateToggleUI(isEnabled) {
@@ -736,6 +865,7 @@ class PasteAreaViewProvider implements vscode.WebviewViewProvider {
         }
 
         const keybindingText = document.getElementById('keybindingText');
+        const restoreKeybindingText = document.getElementById('restoreKeybindingText');
 
         window.addEventListener('message', event => {
             const message = event.data;
@@ -759,6 +889,7 @@ class PasteAreaViewProvider implements vscode.WebviewViewProvider {
                     break;
                 case 'updateKeybinding':
                     keybindingText.textContent = message.keybinding;
+                    restoreKeybindingText.textContent = message.restoreKeybinding;
                     break;
             }
         });
@@ -1373,6 +1504,21 @@ export function activate(context: vscode.ExtensionContext) {
                     treeDataProvider.refresh();
                 }
             }
+        })
+    );
+
+    // 一键还原当前文件的全部代码
+    context.subscriptions.push(
+        vscode.commands.registerCommand('fakeType.restoreAll', async () => {
+            const editor = vscode.window.activeTextEditor;
+            if (!editor) {
+                return;
+            }
+            const fileContent = fileContents.get(editor.document.uri.toString());
+            if (!fileContent) {
+                return;
+            }
+            await restoreFileContent(editor, fileContent);
         })
     );
 

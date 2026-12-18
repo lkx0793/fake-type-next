@@ -79,6 +79,28 @@ export function applyDocumentEol(text: string, eol: string): string {
     return text.includes('\n') ? text.split('\n').join(eol) : text;
 }
 
+/**
+ * Map an offset in `normalizeLineEndings(text)` back to an offset in `text`.
+ * CRLF removes one character when normalized, so raw and normalized offsets
+ * diverge after the first Windows newline. Offsets past either end clamp.
+ */
+export function normalizedOffsetToDocumentOffset(text: string, normalizedOffset: number): number {
+    if (normalizedOffset <= 0) {
+        return 0;
+    }
+    let rawOffset = 0;
+    let normalized = 0;
+    while (rawOffset < text.length && normalized < normalizedOffset) {
+        if (text[rawOffset] === '\r' && text[rawOffset + 1] === '\n') {
+            rawOffset += 2;
+        } else {
+            rawOffset += 1;
+        }
+        normalized += 1;
+    }
+    return rawOffset;
+}
+
 export interface ReconciledRegion {
     index: number;
     /** 每个实际字符是否消耗了预设中的一个字符（补全多出来的字符为 false）。 */
