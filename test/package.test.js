@@ -40,7 +40,7 @@ test('visible command and configuration titles use the new project name', () => 
     assert.equal(manifest.contributes.viewsContainers.activitybar[0].title, 'Fake Type Next');
     assert.equal(manifest.contributes.configuration.title, 'Fake Type Next');
     const prefixedCommands = manifest.contributes.commands.filter(item => item.title.includes(': '));
-    assert.equal(prefixedCommands.length, 5);
+    assert.equal(prefixedCommands.length, 6);
     for (const command of prefixedCommands) {
         assert.match(command.title, /^Fake Type Next: /);
     }
@@ -56,6 +56,22 @@ test('reset current script shortcut is bound and only active for mapped editors'
     const command = manifest.contributes.commands.find(item => item.command === 'fakeType.reset');
     assert.ok(command, 'fakeType.reset command must be contributed');
     assert.match(command.title, /重置/);
+});
+
+test('restore-all shortcut is customizable and only active for mapped editors', () => {
+    const bindings = manifest.contributes.keybindings.filter(item => item.command === 'fakeType.restoreAll');
+    assert.equal(bindings.length, 1);
+    assert.equal(bindings[0].key, 'ctrl+alt+shift+r');
+    assert.equal(bindings[0].mac, 'cmd+alt+shift+r');
+    const when = bindings[0].when.split('&&').map(part => part.trim());
+    assert.deepEqual(when, ['editorTextFocus', 'fakeType.mapped']);
+    const command = manifest.contributes.commands.find(item => item.command === 'fakeType.restoreAll');
+    assert.ok(command, 'fakeType.restoreAll command must be contributed');
+    assert.match(command.title, /还原当前文件的全部代码/);
+    const titleMenu = manifest.contributes.menus['view/title']
+        .find(item => item.command === 'fakeType.restoreAll');
+    assert.ok(titleMenu, 'restore-all should be reachable from the mappings view title');
+    assert.equal(titleMenu.when, 'view == fakeTypeFiles && fakeType.mapped');
 });
 
 test('Tab yields to the native suggestion list, inline suggestion, inline edit and snippet widgets', () => {

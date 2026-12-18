@@ -462,6 +462,26 @@ async function run() {
             await waitForNormalizedText(editor.document, preset + 'abc');
         });
 
+        await test('restore-all fills the complete preset in one step without deleting unrelated content', async () => {
+            const header = '// existing header\nconst ready = true;\n';
+            const preset = "document.title = 'demo';\nconst total = 42;\n";
+            const editor = await openFixture('sample.ts');
+            await prepareWithExisting(editor, header, preset);
+            await typeText('doc');
+            await waitForNormalizedText(editor.document, header + 'doc');
+
+            await vscode.commands.executeCommand('fakeType.restoreAll');
+            await waitForNormalizedText(editor.document, header + preset);
+
+            await typeText('Z');
+            await sleep(250);
+            assert.equal(editor.document.getText().replace(/\r\n?/g, '\n'), header + preset,
+                'restore should mark the preset complete so later keys stay locked');
+
+            await safeCommand('undo');
+            await waitForNormalizedText(editor.document, header + 'doc');
+        });
+
         await test('word wrap modes stay display-only and keep the caret visible', async () => {
             const editorConfig = vscode.workspace.getConfiguration('editor');
             const extensionConfig = vscode.workspace.getConfiguration('fakeType');
