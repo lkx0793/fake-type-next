@@ -2,7 +2,7 @@
 
 **Make your prepared code appear in VS Code one character at a time, as if you were typing it live.**
 
-English | [简体中文](readme.md)
+English | [简体中文](README.md)
 
 Fake Type Next is an extension for VS Code. Paste the code you want to show into the sidebar, open the matching file, and tap keys as usual. Instead of the letters you happened to press, the next part of your prepared script appears on screen. Tap faster and it reveals text faster; stop tapping and it waits for you.
 
@@ -19,12 +19,13 @@ It is handy for recording demos, making tutorials and videos, or walking through
 - **Show off VS Code's native code hints** while "typing": suggestion lists, function argument hints, and gray inline suggestions still work.
 - **Put on a terminal demo.** Write the command and its output in advance, then reveal them character by character in a demo terminal.
 - **Keep a script for each file.** Every file can have its own prepared text and its own progress, and everything is still there after you close and reopen VS Code.
+- **Restore the full script in one step.** If you want the prepared code to appear all at once, press the restore shortcut. It completes only the part fake typing produced and leaves the rest of the file alone.
 
 ## Install
 
 You need **VS Code 1.80 or newer**.
 
-1. Open [Releases](https://github.com/lkx0793/fake-type-next/releases/latest) and download `fake-type-next-0.3.0.vsix`.
+1. Open [Releases](https://github.com/lkx0793/fake-type-next/releases/latest) and download `fake-type-next-0.4.0.vsix`.
 2. In VS Code, press `Ctrl+Shift+X` to open the Extensions view.
 3. Click the `...` button at the top right of the Extensions view and choose **Install from VSIX...**.
 4. Pick the downloaded file, then reload the window when prompted.
@@ -32,7 +33,7 @@ You need **VS Code 1.80 or newer**.
 Or install it from a terminal:
 
 ```bash
-code --install-extension fake-type-next-0.3.0.vsix --force
+code --install-extension fake-type-next-0.4.0.vsix --force
 ```
 
 ## Three steps to your first demo
@@ -55,6 +56,7 @@ Open the file you picked and put the cursor where the code should begin to appea
 
 - Press `Ctrl+F2` (`Cmd+F2` on macOS) to pause or resume.
 - Press `Ctrl+Alt+R` (`Cmd+Alt+R` on macOS) to move the current script's progress back to the start. **This does not delete any text already in the document.**
+- Press `Ctrl+Alt+Shift+R` (`Cmd+Alt+Shift+R` on macOS) to restore all prepared code for the current file in one step. It replaces only the fake-typed fragment with the full script, leaves other content in the file alone, and marks the script finished. You can undo the edit with `Ctrl+Z`; open Keyboard Shortcuts and search for `fakeType.restoreAll` to customize the key.
 - After the final character appears, the extension locks ordinary typing so a stray keypress does not add anything. Pause or reset to go back to normal editing.
 
 ## VS Code's code hints keep working while you type
@@ -106,7 +108,7 @@ You can change the prompt to look like Bash, PowerShell, or something else, and 
 | Status bar: N 字符 (N characters) | How much of the current script is still waiting to appear. |
 | Status bar: 已完成 (Finished) | The whole script has appeared and typing is locked to prevent accidents. |
 
-Enabling, pausing, and resetting are all silent: no notifications or confirmation boxes interrupt a recording. Just check the dot in the sidebar or the status bar at the bottom.
+Enabling, pausing, resetting, and restoring all code are all silent: no notifications or confirmation boxes interrupt a recording. Just check the dot in the sidebar or the status bar at the bottom.
 
 ## Optional settings: you do not need to change any of these
 
@@ -116,7 +118,7 @@ Search for `Fake Type Next` or `fakeType` in VS Code's Settings:
 |---|---|---|
 | `fakeType.autoTriggerCompletions` | On | Whether to automatically ask VS Code for code hints while fake typing. If you turn it off, you can still press `Ctrl+Space` to open suggestions manually. |
 | `fakeType.showPresetCompletionLabel` | Off | Whether to show the small `Fake Type Next · 预设代码` label next to a suggestion. Even when it is off, prepared candidates are still ranked first and highlighted. |
-| `fakeType.toggleShortcut` | `ctrl+f2` | This only changes the shortcut hint shown in the sidebar. To really change the keys, open Keyboard Shortcuts and rebind `fakeType.toggle`. Resetting the script uses `fakeType.reset`. |
+| `fakeType.toggleShortcut` | `ctrl+f2` | This only changes the shortcut hint shown in the sidebar. To really change the keys, open Keyboard Shortcuts and rebind `fakeType.toggle`. Resetting the script uses `fakeType.reset`, and restoring all code uses `fakeType.restoreAll`. |
 
 VS Code's own settings also decide when hints appear. If suggestions do not pop up when you type that language by hand, they may not pop up automatically during fake typing either. Just press `Ctrl+Space` when you want them.
 
@@ -149,6 +151,10 @@ It is hidden by default. Prepared candidates are still ranked first and highligh
 **Why did nothing pop up when I switched it on or off?**
 
 That is on purpose, so notifications do not interrupt a demo. Look at the small dot in the sidebar or the status bar instead.
+
+**How do I show the whole prepared script partway through?**
+
+Press `Ctrl+Alt+Shift+R` (`Cmd+Alt+Shift+R` on macOS). It replaces only the fake-typed fragment with the complete preset, leaves the rest of the file alone, and marks the script finished. You can undo the edit with `Ctrl+Z`, or search for `fakeType.restoreAll` in Keyboard Shortcuts to choose a different key.
 
 **Does it work in Cursor and other VS Code-like editors?**
 
@@ -187,7 +193,7 @@ npm run watch            # recompile as you edit
 npm test                 # unit tests and package metadata checks
 npm run test:integration # integration tests in an isolated real VS Code instance
 
-npx --yes @vscode/vsce package --allow-star-activation --out ..\fake-type-next-0.3.0.vsix
+npx --yes @vscode/vsce package --allow-star-activation --out ..\fake-type-next-0.4.0.vsix
 ```
 
 If the integration tests cannot find VS Code, point them at it explicitly:
@@ -197,11 +203,11 @@ $env:VSCODE_EXECUTABLE = "C:\Path\To\Microsoft VS Code\Code.exe"
 npm run test:integration
 ```
 
-The current baseline is 52 unit/package tests and 14 real extension-host integration tests. They cover native suggestions, argument hints, prepared candidates coming first, the source label, the finished-state typing lock, undo, reset, and the automatic line-wrapping modes.
+The current baseline is 54 unit/package tests and 15 real extension-host integration tests. They cover native suggestions, argument hints, prepared candidates coming first, the source label, the finished-state typing lock, undo, reset, restoring all code, and the automatic line-wrapping modes.
 
 ### Command Palette entries and small buttons
 
-Press `Ctrl+Shift+P` and search for `Fake Type Next`. The entries let you toggle it on or off, load text from the clipboard into the current file, reset the current script, clear all mappings, or open the demo terminal. The visible labels in this build are in Chinese, but each main entry starts with `Fake Type Next:`.
+Press `Ctrl+Shift+P` and search for `Fake Type Next`. The entries let you toggle it on or off, load text from the clipboard into the current file, reset the current script, restore all prepared code for the current file, clear all mappings, or open the demo terminal. The visible labels in this build are in Chinese, but each main entry starts with `Fake Type Next:`.
 
 The sidebar also has small buttons for deleting a single mapping, resetting a mapping or command, and clearing commands. **Clear all mappings and clear all commands remove the prepared text**, so use them carefully.
 
@@ -211,6 +217,7 @@ The sidebar also has small buttons for deleting a single mapping, resetting a ma
 - The built-in `Tab` and `Enter` handling applies only when the extension is enabled, the file is editable and mapped, and no native suggestion list, inline suggestion, snippet session, or similar VS Code UI needs those keys.
 - It requests suggestions after writing an identifier or a member-access character such as `.`, `@`, or `#`. It requests argument hints after `(`, `,`, or `<`. Whether anything appears is up to VS Code, the current language, and your editor settings.
 - Mapping contents, current progress, and terminal presets are saved automatically. Resetting progress only changes how far along the playback is; it does not delete text already in the document.
+- Restoring all code replaces only the fake-typed fragment in the current file with the complete preset, leaving the rest of the file untouched. The restore is its own undo step, so `Ctrl+Z` returns to the state before it.
 
 </details>
 
