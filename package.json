@@ -2,7 +2,7 @@
   "name": "fake-type-next",
   "displayName": "Fake Type Next",
   "description": "面向 VS Code / Cursor 的预设输入演示扩展：代码映射、伪终端回放，并与原生代码补全协同",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "fake-type-next",
   "author": "fake-type-next contributors",
   "contributors": [

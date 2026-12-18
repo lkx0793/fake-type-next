@@ -64,7 +64,7 @@
 
 ### 从 VSIX 安装
 
-1. 在仓库的 **Releases** 中下载最新正式版 `fake-type-next-0.3.0.vsix`，或使用本地已生成的同名文件。
+1. 在仓库的 **Releases** 中下载最新正式版 `fake-type-next-0.4.0.vsix`，或使用本地已生成的同名文件。
 2. 在 VS Code 中按 `Ctrl+Shift+X` 打开扩展视图。
 3. 点击扩展视图右上角 `...`，选择 **从 VSIX 安装…**。
 4. 选择 VSIX 文件并按提示重载窗口。
@@ -72,7 +72,7 @@
 也可以使用命令行安装：
 
 ```bash
-code --install-extension fake-type-next-0.3.0.vsix --force
+code --install-extension fake-type-next-0.4.0.vsix --force
 ```
 
 ### 从源码构建
@@ -82,7 +82,7 @@ git clone https://github.com/lkx0793/fake-type-next.git
 cd fake-type-next
 npm install
 npm run compile
-npx --yes @vscode/vsce package --allow-star-activation --out ..\fake-type-next-0.3.0.vsix
+npx --yes @vscode/vsce package --allow-star-activation --out ..\fake-type-next-0.4.0.vsix
 ```
 
 仓库不提交 `node_modules/`、`out/`、测试运行目录和 `.vsix`，克隆后需要安装依赖并编译。
