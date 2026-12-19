@@ -96,3 +96,85 @@ export function getNextTypeUnit(content: string, index: number, tabSize: number 
 
     return { text: char, nextIndex: index + 1, kind: 'text' };
 }
+
+export const AUTO_CLOSE_PAIRS: Record<string, string> = {
+    '(': ')',
+    '[': ']',
+    '{': '}',
+    '"': '"',
+    "'": "'",
+    '`': '`'
+};
+
+function isWordChar(char: string | undefined): boolean {
+    return char !== undefined && /[\p{L}\p{N}_$]/u.test(char);
+}
+
+/** True when `content[index]` is preceded by an odd number of backslashes. */
+export function isEscaped(content: string, index: number): boolean {
+    let backslashes = 0;
+    for (let i = index - 1; i >= 0 && content[i] === '\\'; i--) {
+        backslashes++;
+    }
+    return backslashes % 2 === 1;
+}
+
+/**
+ * Whether an opening bracket/quote at `index` in normalized `content` has a
+ * matching closing character ahead and should be auto-inserted as a pair.
+ */
+export function getAutoClosePair(content: string, index: number): string | undefined {
+    const opener = content[index];
+    const closer = AUTO_CLOSE_PAIRS[opener];
+    if (!closer) {
+        return undefined;
+    }
+
+    if (opener === closer) {
+        if (isEscaped(content, index)) {
+            return undefined;
+        }
+        // Avoid auto-closing apostrophes inside words like `don't`.
+        if (opener === "'" && isWordChar(content[index - 1])) {
+            return undefined;
+        }
+        const limit = opener === '`' ? content.length : content.indexOf('\n', index + 1);
+        const end = limit === -1 ? content.length : limit;
+        for (let i = index + 1; i < end; i++) {
+            if (content[i] === closer && !isEscaped(content, i)) {
+                return closer;
+            }
+        }
+        return undefined;
+    }
+
+    let depth = 1;
+    for (let i = index + 1; i < content.length; i++) {
+        const ch = content[i];
+        if (ch === opener) {
+            depth++;
+        } else if (ch === closer) {
+            depth--;
+            if (depth === 0) {
+                return closer;
+            }
+        }
+    }
+    return undefined;
+}
+
+/**
+ * Count how many leading characters after the caret belong to auto-inserted
+ * `pendingClosers` so `restoreAll` removes them instead of leaving duplicates.
+ */
+export function countTrailingPendingClosers(afterCaret: string, pendingClosers: readonly string[]): number {
+    let count = 0;
+    for (let i = pendingClosers.length - 1; i >= 0 && count < afterCaret.length; i--) {
+        if (afterCaret[count] === pendingClosers[i]) {
+            count++;
+        } else {
+            break;
+        }
+    }
+    return count;
+}

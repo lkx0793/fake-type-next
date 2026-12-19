@@ -1,7 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
+    countTrailingPendingClosers,
+    getAutoClosePair,
     getNextTypeUnit,
+    isEscaped,
     normalizeLineEndings,
     normalizeStoredIndex,
     resolveTabSize
@@ -119,4 +122,32 @@ test('every unit sequence rebuilds the prepared content exactly', () => {
     for (const sample of samples) {
         assert.equal(readUnits(sample, 4).map(unit => unit.text).join(''), sample);
     }
+});
+
+test('auto-closes matched brackets and skips unmatched openers', () => {
+    assert.equal(getAutoClosePair('foo(bar)', 3), ')');
+    assert.equal(getAutoClosePair('arr[0]', 3), ']');
+    assert.equal(getAutoClosePair('if (a) {\n    run();\n}', 7), '}');
+    assert.equal(getAutoClosePair('foo(bar', 3), undefined);
+    assert.equal(getAutoClosePair('foo(bar(1))', 3), ')');
+    assert.equal(getAutoClosePair('foo(bar(1))', 7), ')');
+    assert.equal(getAutoClosePair('foo(bar(1)', 3), undefined);
+    assert.equal(getAutoClosePair('foo(bar(1)', 7), ')');
+});
+
+test('auto-closes matched quotes while ignoring apostrophes and escaped quotes', () => {
+    assert.equal(getAutoClosePair('const s = "hello";', 10), '"');
+    assert.equal(getAutoClosePair('const s = "a\\"b";', 10), '"');
+    assert.equal(getAutoClosePair('const s = "unclosed\nnext";', 10), undefined);
+    assert.equal(getAutoClosePair("don't", 3), undefined);
+    assert.equal(getAutoClosePair("const s = 'ok';", 10), "'");
+    assert.equal(getAutoClosePair('const t = `line1\nline2`;', 10), '`');
+    assert.equal(isEscaped('a\\"b', 2), true);
+    assert.equal(isEscaped('a\\\\"b', 3), false);
+});
+
+test('counts trailing auto-inserted closers for restoreAll cleanup', () => {
+    assert.equal(countTrailingPendingClosers('");', [')', '"']), 2);
+    assert.equal(countTrailingPendingClosers(');', [')']), 1);
+    assert.equal(countTrailingPendingClosers('abc', [')', '"']), 0);
 });
