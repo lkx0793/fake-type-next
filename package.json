@@ -2,7 +2,7 @@
   "name": "fake-type-next",
   "displayName": "Fake Type Next",
   "description": "面向 VS Code / Cursor 的预设输入演示扩展：代码映射、伪终端回放，并与原生代码补全协同",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "publisher": "fake-type-next",
   "author": "fake-type-next contributors",
   "contributors": [
@@ -217,6 +217,11 @@
           "type": "boolean",
           "default": false,
           "description": "在补全列表中显示“Fake Type Next · 预设代码”来源标注。默认关闭：仍然优先推荐并预选即将展示的预设代码，只是不显示该字样及其悬浮说明。"
+        },
+        "fakeType.autoClosePairs": {
+          "type": "boolean",
+          "default": true,
+          "description": "假打字输出左括号或引号（()、[]、{}、\"\"、''、``）且预设中存在对应闭合符时，自动成对插入并将光标停在中间；输出到闭合符时自动跳过，避免重复。"
         }
       }
     }

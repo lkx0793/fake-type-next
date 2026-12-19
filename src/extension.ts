@@ -2,7 +2,10 @@ import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
 import {
+    countTrailingPendingClosers,
+    getAutoClosePair,
     getNextTypeUnit,
+    isEscaped,
     normalizeLineEndings,
     normalizeStoredIndex,
     resolveTabSize
@@ -151,6 +154,8 @@ interface FileContent {
     observedMatched?: boolean[];
     /** 上一次同步后已经消耗的预设字符数（不持久化）。 */
     observedConsumed?: number;
+    /** 自动成对插入后仍留在光标右侧的待跳过闭合符栈（不持久化）。 */
+    pendingClosers?: string[];
 }
 const fileContents = new Map<string, FileContent>();
 
@@ -176,6 +181,7 @@ function resetFileProgress(fileContent: FileContent) {
     fileContent.observedRegion = undefined;
     fileContent.observedMatched = undefined;
     fileContent.observedConsumed = undefined;
+    fileContent.pendingClosers = undefined;
 }
 
 // 将当前文件中由假打字产生的片段替换为完整预设，并标记为已完成。
@@ -193,9 +199,9 @@ async function restoreFileContent(
     const eol = document.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n';
     const rawText = document.getText();
     const normalizedDocument = normalizeLineEndings(rawText);
-    const normalizedCaret = normalizeLineEndings(document.getText(
-        new vscode.Range(new vscode.Position(0, 0), editor.selection.active)
-    )).length;
+    const normalizedCaret = normalizeLineEndings(
+        rawText.slice(0, document.offsetAt(editor.selection.active))
+    ).length;
     const progress = Math.min(Math.max(0, fileContent.index), content.length);
 
     let start: number;
@@ -226,6 +232,12 @@ async function restoreFileContent(
     if (end < start) {
         end = start;
     }
+    if (fileContent.pendingClosers && fileContent.pendingClosers.length > 0) {
+        end += countTrailingPendingClosers(
+            normalizedDocument.slice(end),
+            fileContent.pendingClosers
+        );
+    }
 
     const startOffset = normalizedOffsetToDocumentOffset(rawText, start);
     const endOffset = normalizedOffsetToDocumentOffset(rawText, end);
@@ -235,14 +247,16 @@ async function restoreFileContent(
         anchor: fileContent.anchor,
         observedRegion: fileContent.observedRegion,
         observedMatched: fileContent.observedMatched,
-        observedConsumed: fileContent.observedConsumed
+        observedConsumed: fileContent.observedConsumed,
+        pendingClosers: fileContent.pendingClosers?.slice()
     };
     const completed = {
         index: content.length,
         anchor: start,
         observedRegion: content,
         observedMatched: new Array<boolean>(content.length).fill(true),
-        observedConsumed: content.length
+        observedConsumed: content.length,
+        pendingClosers: [] as string[]
     };
 
     // 编辑前先把内存状态标记为完整输出，避免变更监听器把这次替换
@@ -1609,16 +1623,66 @@ export function activate(context: vscode.ExtensionContext) {
                 const eol = editor.document.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n';
                 const insertText = applyDocumentEol(unit.text, eol);
 
-                // 插入预备内容
-                const success = await editor.edit(editBuilder => {
-                    for (const selection of editor.selections) {
-                        if (selection.isEmpty) {
-                            editBuilder.insert(selection.start, insertText);
-                        } else {
-                            editBuilder.replace(selection, insertText);
-                        }
+                const fakeTypeConfig = vscode.workspace.getConfiguration('fakeType', editor.document);
+                const autoClosePairs = fakeTypeConfig.get<boolean>('autoClosePairs', true);
+                const canPair = autoClosePairs
+                    && editor.selections.length === 1
+                    && editor.selection.isEmpty
+                    && unit.kind === 'text'
+                    && unit.text.length === 1;
+
+                let success = true;
+                let autoClosedCloser: string | undefined;
+                let skippedCloser = false;
+
+                if (canPair) {
+                    const pending = fileContent.pendingClosers ?? [];
+                    const caret = editor.selection.active;
+                    const caretOffset = editor.document.offsetAt(caret);
+                    const nextDocChar = editor.document.getText(
+                        new vscode.Range(caret, editor.document.positionAt(caretOffset + 1))
+                    );
+                    const isSymmetricQuote = unit.text === '"' || unit.text === "'" || unit.text === '`';
+                    const canSkipCloser = pending.length > 0
+                        && pending[pending.length - 1] === unit.text
+                        && nextDocChar === unit.text
+                        && (!isSymmetricQuote || !isEscaped(fileContent.content, previousIndex));
+
+                    if (canSkipCloser) {
+                        const afterCloser = editor.document.positionAt(caretOffset + 1);
+                        editor.selection = new vscode.Selection(afterCloser, afterCloser);
+                        pending.pop();
+                        fileContent.pendingClosers = pending;
+                        skippedCloser = true;
+                    } else {
+                        autoClosedCloser = getAutoClosePair(fileContent.content, previousIndex);
                     }
-                }, { undoStopBefore: false, undoStopAfter: false });
+                }
+
+                if (!skippedCloser) {
+                    const textToInsert = autoClosedCloser ? insertText + autoClosedCloser : insertText;
+                    const caretOffsetBefore = autoClosedCloser
+                        ? editor.document.offsetAt(editor.selection.active)
+                        : 0;
+                    // 插入预备内容
+                    success = await editor.edit(editBuilder => {
+                        for (const selection of editor.selections) {
+                            if (selection.isEmpty) {
+                                editBuilder.insert(selection.start, textToInsert);
+                            } else {
+                                editBuilder.replace(selection, textToInsert);
+                            }
+                        }
+                    }, { undoStopBefore: false, undoStopAfter: false });
+
+                    if (success && autoClosedCloser) {
+                        const insidePair = editor.document.positionAt(caretOffsetBefore + insertText.length);
+                        editor.selection = new vscode.Selection(insidePair, insidePair);
+                        const pending = fileContent.pendingClosers ?? [];
+                        pending.push(autoClosedCloser);
+                        fileContent.pendingClosers = pending;
+                    }
+                }
 
                 if (!success) {
                     // 如果编辑失败，回退索引
@@ -1638,9 +1702,7 @@ export function activate(context: vscode.ExtensionContext) {
 
                 const editorConfig = vscode.workspace.getConfiguration('editor', editor.document);
                 requestCompletionUpdates(getCompletionAction(unit, {
-                    autoTrigger: vscode.workspace
-                        .getConfiguration('fakeType', editor.document)
-                        .get<boolean>('autoTriggerCompletions', true),
+                    autoTrigger: fakeTypeConfig.get<boolean>('autoTriggerCompletions', true),
                     quickSuggestions: editorConfig.get('quickSuggestions'),
                     parameterHints: editorConfig.get('parameterHints.enabled'),
                     inlineSuggestions: editorConfig.get('inlineSuggest.enabled')
