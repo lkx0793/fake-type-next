@@ -344,7 +344,8 @@ async function run() {
             try {
                 await prepare(editor, 'demo(first, second);\n');
                 await typeText('demo(');
-                await waitForText(editor.document, 'demo(');
+                // v0.4.1 auto-closes a matched '(' and leaves the caret inside.
+                await waitForText(editor.document, 'demo()');
                 await waitUntil(() => calls > 0, 'signature help provider invocation', 5000);
                 log(`signature help provider calls: ${calls}`);
             } finally {

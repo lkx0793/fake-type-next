@@ -17,6 +17,7 @@ It is handy for recording demos, making tutorials and videos, or walking through
 - **Record coding demos** without pasting chunks of code or memorizing a script. The code appears as if you are typing it live.
 - **Make tutorials and videos** at your own pace. Pause whenever you want viewers to look at something, then carry on when you are ready.
 - **Show off VS Code's native code hints** while "typing": suggestion lists, function argument hints, and gray inline suggestions still work.
+- **Auto-close brackets and quotes.** When your script reaches an opening bracket or quote, the matching closing character appears with it and the caret stays in the middle. When playback reaches that closing character in your script, it skips the one already there, so nothing is typed twice.
 - **Put on a terminal demo.** Write the command and its output in advance, then reveal them character by character in a demo terminal.
 - **Keep a script for each file.** Every file can have its own prepared text and its own progress, and everything is still there after you close and reopen VS Code.
 - **Restore the full script in one step.** If you want the prepared code to appear all at once, press the restore shortcut. It completes only the part fake typing produced and leaves the rest of the file alone.
@@ -25,7 +26,7 @@ It is handy for recording demos, making tutorials and videos, or walking through
 
 You need **VS Code 1.80 or newer**.
 
-1. Open [Releases](https://github.com/lkx0793/fake-type-next/releases/latest) and download `fake-type-next-0.4.0.vsix`.
+1. Open [Releases](https://github.com/lkx0793/fake-type-next/releases/latest) and download `fake-type-next-0.4.1.vsix`.
 2. In VS Code, press `Ctrl+Shift+X` to open the Extensions view.
 3. Click the `...` button at the top right of the Extensions view and choose **Install from VSIX...**.
 4. Pick the downloaded file, then reload the window when prompted.
@@ -33,7 +34,7 @@ You need **VS Code 1.80 or newer**.
 Or install it from a terminal:
 
 ```bash
-code --install-extension fake-type-next-0.4.0.vsix --force
+code --install-extension fake-type-next-0.4.1.vsix --force
 ```
 
 ## Three steps to your first demo
@@ -58,6 +59,21 @@ Open the file you picked and put the cursor where the code should begin to appea
 - Press `Ctrl+Alt+R` (`Cmd+Alt+R` on macOS) to move the current script's progress back to the start. **This does not delete any text already in the document.**
 - Press `Ctrl+Alt+Shift+R` (`Cmd+Alt+Shift+R` on macOS) to restore all prepared code for the current file in one step. It replaces only the fake-typed fragment with the full script, leaves other content in the file alone, and marks the script finished. You can undo the edit with `Ctrl+Z`; open Keyboard Shortcuts and search for `fakeType.restoreAll` to customize the key.
 - After the final character appears, the extension locks ordinary typing so a stray keypress does not add anything. Pause or reset to go back to normal editing.
+
+## Brackets and quotes close themselves as you go
+
+When your script reaches `(`, `[`, `{`, `"`, `'`, or `` ` `` and the script has a matching closing character ahead, the extension inserts both halves, just like VS Code's auto-closing pairs. The caret stays between them, so the following prepared text appears inside the brackets.
+
+When playback later reaches the matching closing bracket or quote, it simply steps over the one that is already there. You will not get a doubled ending such as `demo())`. Restoring the full script also handles the auto-inserted closing characters, so you do not have to delete them by hand.
+
+The following are left as ordinary one-character-at-a-time input:
+
+- Apostrophes inside words, such as the `'` in `don't`.
+- Escaped quotes, such as `\"`.
+- Opening brackets or quotes that are not closed anywhere in the script.
+- Multiple cursors, or a selection being replaced.
+
+If you prefer plain character-by-character output, turn off `fakeType.autoClosePairs` in Settings.
 
 ## VS Code's code hints keep working while you type
 
@@ -116,6 +132,7 @@ Search for `Fake Type Next` or `fakeType` in VS Code's Settings:
 
 | Setting | Default | In plain words |
 |---|---|---|
+| `fakeType.autoClosePairs` | On | Auto-insert matching brackets and quotes while fake typing, leaving the caret in the middle. When off, every character comes from the script one at a time. |
 | `fakeType.autoTriggerCompletions` | On | Whether to automatically ask VS Code for code hints while fake typing. If you turn it off, you can still press `Ctrl+Space` to open suggestions manually. |
 | `fakeType.showPresetCompletionLabel` | Off | Whether to show the small `Fake Type Next · 预设代码` label next to a suggestion. Even when it is off, prepared candidates are still ranked first and highlighted. |
 | `fakeType.toggleShortcut` | `ctrl+f2` | This only changes the shortcut hint shown in the sidebar. To really change the keys, open Keyboard Shortcuts and rebind `fakeType.toggle`. Resetting the script uses `fakeType.reset`, and restoring all code uses `fakeType.restoreAll`. |
@@ -131,6 +148,10 @@ No. It does not understand or generate code. It only shows the text you prepared
 **Why does a different letter appear from the one I pressed?**
 
 If the file has a prepared script and the sidebar shows a green dot (enabled), keypresses move the script forward. The next character from your script is supposed to appear. Press `Ctrl+F2` to pause if you want to type normally.
+
+**Why is a closing bracket or quote already there before the script reaches it?**
+
+That is auto-closing. When your script reaches an opening bracket or quote, the extension inserts both halves and puts the caret in the middle, just as VS Code would. The following prepared text fills the gap, and when the script reaches its own closing character, playback skips the auto-inserted one so it is not duplicated. Turn off `fakeType.autoClosePairs` if you do not want this.
 
 **Why did Tab or Enter not follow my script's indentation or line break?**
 
@@ -193,7 +214,7 @@ npm run watch            # recompile as you edit
 npm test                 # unit tests and package metadata checks
 npm run test:integration # integration tests in an isolated real VS Code instance
 
-npx --yes @vscode/vsce package --allow-star-activation --out ..\fake-type-next-0.4.0.vsix
+npx --yes @vscode/vsce package --allow-star-activation --out ..\fake-type-next-0.4.1.vsix
 ```
 
 If the integration tests cannot find VS Code, point them at it explicitly:
@@ -203,7 +224,7 @@ $env:VSCODE_EXECUTABLE = "C:\Path\To\Microsoft VS Code\Code.exe"
 npm run test:integration
 ```
 
-The current baseline is 54 unit/package tests and 15 real extension-host integration tests. They cover native suggestions, argument hints, prepared candidates coming first, the source label, the finished-state typing lock, undo, reset, restoring all code, and the automatic line-wrapping modes.
+The current baseline is 57 unit/package tests and 15 real extension-host integration tests. They cover smart auto-closing pairs, native suggestions, argument hints, prepared candidates coming first, the source label, the finished-state typing lock, undo, reset, restoring all code, and the automatic line-wrapping modes.
 
 ### Command Palette entries and small buttons
 
@@ -214,10 +235,11 @@ The sidebar also has small buttons for deleting a single mapping, resetting a ma
 ### Finer details of how it behaves
 
 - Prepared text is emitted character by character. Leading indentation follows the current Tab width: tab characters go out one at a time, while runs of spaces go out as a group. LF and CRLF line endings, tabs, and spaces are supported. Word wrap only changes how text looks on screen; it does not change the text that is written.
+- Smart auto-closing is on by default. It handles `(`, `[`, `{`, `"`, `'`, and `` ` `` only with a single empty cursor, and only inserts the closing half when the script actually contains a matching closer. Apostrophes inside words, escaped quotes, unclosed fragments, multiple cursors, and selection replacements are left alone. Playback steps over a closing character previously inserted by the extension. Turn off `fakeType.autoClosePairs` to return to plain character-by-character output.
 - The built-in `Tab` and `Enter` handling applies only when the extension is enabled, the file is editable and mapped, and no native suggestion list, inline suggestion, snippet session, or similar VS Code UI needs those keys.
 - It requests suggestions after writing an identifier or a member-access character such as `.`, `@`, or `#`. It requests argument hints after `(`, `,`, or `<`. Whether anything appears is up to VS Code, the current language, and your editor settings.
 - Mapping contents, current progress, and terminal presets are saved automatically. Resetting progress only changes how far along the playback is; it does not delete text already in the document.
-- Restoring all code replaces only the fake-typed fragment in the current file with the complete preset, leaving the rest of the file untouched. The restore is its own undo step, so `Ctrl+Z` returns to the state before it.
+- Restoring all code replaces only the fake-typed fragment in the current file with the complete preset, including any auto-inserted closing characters still to the right of the caret, and leaves the rest of the file untouched. The restore is its own undo step, so `Ctrl+Z` returns to the state before it.
 
 </details>
 
