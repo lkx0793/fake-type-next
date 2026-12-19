@@ -21,6 +21,11 @@ export interface CompletionAction {
     hideSuggestWidget: boolean;
     /** Open/refilter the suggest widget automatically. */
     triggerSuggest: boolean;
+    /**
+     * 成员访问等触发字符会开启新的补全上下文，即使当前标识符的补全会话
+     * 仍在进行，也需要让 VS Code 重新请求所有语言服务。
+     */
+    restartSuggestSession: boolean;
     /** Request signature help after an opening parenthesis, comma, etc. */
     triggerParameterHints: boolean;
     /** Request automatic inline (ghost text) completions. */
@@ -30,6 +35,7 @@ export interface CompletionAction {
 const NO_ACTION: CompletionAction = {
     hideSuggestWidget: false,
     triggerSuggest: false,
+    restartSuggestSession: false,
     triggerParameterHints: false,
     triggerInlineSuggestions: false
 };
@@ -100,6 +106,8 @@ export function getCompletionAction(unit: Pick<TypeUnit, 'text'>, preferences: C
 
     const wantsSuggestions = shouldRequestSuggestions(unit.text);
     const triggerSuggest = wantsSuggestions && isQuickSuggestionsEnabled(preferences.quickSuggestions);
+    const restartSuggestSession = triggerSuggest
+        && (unit.text.endsWith('.') || unit.text.endsWith('@') || unit.text.endsWith('#'));
     const triggerParameterHints = !triggerSuggest
         && shouldRequestParameterHints(unit.text)
         && isEditorFeatureEnabled(preferences.parameterHints);
@@ -109,8 +117,40 @@ export function getCompletionAction(unit: Pick<TypeUnit, 'text'>, preferences: C
         // explicitly hide it when we are about to retrigger suggestions.
         hideSuggestWidget: !wantsSuggestions,
         triggerSuggest,
+        restartSuggestSession,
         triggerParameterHints,
         triggerInlineSuggestions: isEditorFeatureEnabled(preferences.inlineSuggestions)
+    };
+}
+
+export interface SuggestRequestPlan {
+    /** 本次是否真的向 VS Code 发送打开/重开补全列表的命令。 */
+    trigger: boolean;
+    /** 执行本次动作后，当前标识符的补全会话是否仍然有效。 */
+    sessionActive: boolean;
+}
+
+/**
+ * 计算一轮补全请求应该打开还是只沿用已经打开的补全列表。
+ *
+ * 假打字每输出一个字符都会调用 editor.edit；若每个字符都再次执行
+ * triggerSuggest，VS Code 会取消上一轮尚未返回的语言服务请求。Pylance
+ * 等语言服务在远程/大型项目里常比假打字间隔慢，结果就是永远只有同步
+ * 返回的预设项，原生候选一直来不及出现。
+ *
+ * 同一标识符内只触发一次，后续字符由 VS Code 自己按新文本过滤已经加载的
+ * 列表；空白/标点关闭会话，`.`、`@`、`#` 则明确开启新的成员/装饰器会话。
+ */
+export function planSuggestRequest(
+    action: Pick<CompletionAction, 'triggerSuggest' | 'restartSuggestSession'>,
+    sessionActive: boolean
+): SuggestRequestPlan {
+    if (!action.triggerSuggest) {
+        return { trigger: false, sessionActive: false };
+    }
+    return {
+        trigger: !sessionActive || action.restartSuggestSession,
+        sessionActive: true
     };
 }
 

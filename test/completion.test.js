@@ -5,6 +5,7 @@ const {
     getPresetCompletion,
     isEditorFeatureEnabled,
     isQuickSuggestionsEnabled,
+    planSuggestRequest,
     shouldRequestParameterHints,
     shouldRequestSuggestions
 } = require('../out/completion');
@@ -69,12 +70,68 @@ test('a typed identifier triggers suggestions and inline completions, not parame
     assert.deepEqual(actionFor('a'), {
         hideSuggestWidget: false,
         triggerSuggest: true,
+        restartSuggestSession: false,
         triggerParameterHints: false,
         triggerInlineSuggestions: true
     });
     assert.equal(actionFor('.').triggerSuggest, true);
+    assert.equal(actionFor('.').restartSuggestSession, true);
     assert.equal(actionFor('@').triggerSuggest, true);
+    assert.equal(actionFor('@').restartSuggestSession, true);
     assert.equal(actionFor('#').triggerSuggest, true);
+    assert.equal(actionFor('#').restartSuggestSession, true);
+    for (const text of ['a', 'Z', '9', '_', '变量', '😀']) {
+        assert.equal(actionFor(text).restartSuggestSession, false);
+    }
+});
+
+test('a suggestion session is opened once per identifier instead of cancelling on every character', () => {
+    const first = planSuggestRequest(actionFor('d'), false);
+    assert.deepEqual(first, { trigger: true, sessionActive: true });
+
+    // 同一标识符的后续字符只让 VS Code 重新过滤已打开的列表。再次执行
+    // triggerSuggest 会取消 Pylance 等慢语言服务仍在进行的请求。
+    for (const text of ['a', 't', 'a', 's', 'e', 't', '_', '9', '变量']) {
+        const next = planSuggestRequest(actionFor(text), first.sessionActive);
+        assert.deepEqual(next, { trigger: false, sessionActive: true }, `unexpected retrigger after ${text}`);
+        first.sessionActive = next.sessionActive;
+    }
+});
+
+test('whitespace and punctuation close the session so the next identifier triggers fresh completions', () => {
+    let active = true;
+    for (const text of [' ', '    ', '\t', '\n', '=', ';', ')', '(', ',']) {
+        const action = actionFor(text);
+        const plan = planSuggestRequest(action, active);
+        assert.deepEqual(plan, { trigger: false, sessionActive: false }, `session should close after ${JSON.stringify(text)}`);
+        active = plan.sessionActive;
+    }
+    for (const text of ['b', 'Z', '_']) {
+        const plan = planSuggestRequest(actionFor(text), false);
+        assert.deepEqual(plan, { trigger: true, sessionActive: true });
+    }
+});
+
+test('member access and decorators restart an already active completion session', () => {
+    for (const text of ['.', '@', '#']) {
+        const action = actionFor(text);
+        assert.equal(action.hideSuggestWidget, false);
+        assert.equal(action.restartSuggestSession, true);
+        assert.deepEqual(planSuggestRequest(action, true), { trigger: true, sessionActive: true });
+        // A completed identifier session must not block a fresh member list.
+        assert.deepEqual(planSuggestRequest(actionFor('document'), true), { trigger: false, sessionActive: true });
+        assert.equal(actionFor('document').restartSuggestSession, false);
+    }
+});
+
+test('disabling automatic suggestions resets the active session without issuing another trigger', () => {
+    for (const overrides of [{ autoTrigger: false }, { quickSuggestions: false }, { quickSuggestions: { other: 'off' } }]) {
+        const action = actionFor('a', overrides);
+        assert.equal(action.triggerSuggest, false);
+        assert.deepEqual(planSuggestRequest(action, true), { trigger: false, sessionActive: false });
+        // Once re-enabled, the first identifier character must trigger again.
+        assert.deepEqual(planSuggestRequest(actionFor('a'), false), { trigger: true, sessionActive: true });
+    }
 });
 
 test('layout whitespace dismisses stale suggestions without requesting new ones', () => {
@@ -121,6 +178,7 @@ test('the extension switch disables every automatic completion action', () => {
     const expected = {
         hideSuggestWidget: false,
         triggerSuggest: false,
+        restartSuggestSession: false,
         triggerParameterHints: false,
         triggerInlineSuggestions: false
     };

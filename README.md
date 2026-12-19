@@ -26,7 +26,7 @@ Fake Type Next 是一个 VS Code 扩展。你可以先把要展示的代码放�
 
 需要 **VS Code 1.80 或更新版本**。
 
-1. 打开 [Releases](https://github.com/lkx0793/fake-type-next/releases/latest)，下载 `fake-type-next-0.4.1.vsix`。
+1. 打开 [Releases](https://github.com/lkx0793/fake-type-next/releases/latest)，下载 `fake-type-next-0.4.2.vsix`。
 2. 打开 VS Code，按 `Ctrl+Shift+X` 进入扩展页面。
 3. 点击扩展页面右上角的 `...`，选择 **从 VSIX 安装…**。
 4. 选中刚才下载的文件，按提示重新加载窗口。
@@ -34,7 +34,7 @@ Fake Type Next 是一个 VS Code 扩展。你可以先把要展示的代码放�
 也可以在终端里安装：
 
 ```bash
-code --install-extension fake-type-next-0.4.1.vsix --force
+code --install-extension fake-type-next-0.4.2.vsix --force
 ```
 
 ## 三步开始演示
@@ -85,11 +85,14 @@ code --install-extension fake-type-next-0.4.1.vsix --force
 
 举个例子：稿子下一段是 `consoleReport`，你只敲了 `conso`，补全列表里就会优先出现 `consoleReport`。按 `Tab` 或 `Enter` 接受它，再继续按键，后面的代码就会接着出现。
 
+顶层标识符和点号后的成员名都适用。例如稿子准备输出 `console.logZebra("demo")`，当你敲到 `console.lo` 时，预设的 `logZebra` 会排在第一位并保持选中，同时 VS Code 自己提供的 `log`、`timeLog` 仍在列表里，可以用方向键改选并按 `Tab` 或 `Enter` 接受。接受的是原生建议时，扩展会按文档实际内容校准进度；接受预设项时，会插入完整名称并继续按稿子输入。
+
 补全列表里**默认不会显示**「这是预设代码」之类的标记，看起来和普通候选项一样。想区分的话，可以在设置里打开来源标注，见下面的「可选设置」。
 
 ### 补全窗口弹出来后，听 VS Code 的
 
 - 打到合适的时机，它会请 VS Code 自己弹出代码提示，包括补全列表、函数参数提示，以及编辑器支持的灰色行内建议。
+- 假打普通标识符字符时沿用 VS Code 自己的输入流程，补全窗口弹出后会随着你继续敲字实时过滤完整列表，不会每敲一个字符就被关闭或卡在旧结果上。点号后的成员首字符若被语言服务抢先选中，扩展会在这一次按键结束前自动把选中项切回预设候选，不需要你手动再按 `Ctrl+Space`。
 - 当补全列表或代码片段窗口正在显示时，`Tab`、`Enter` 都交给 VS Code 处理。你可以正常挑候选、按 `Tab` 接受、按 `Enter` 换行。
 - 当编辑器里出现灰色的行内建议（幽灵文本）时，按 `Tab` 会先用来接受 VS Code 的建议，而不是推进稿子。
 - 自动弹出提示默认是打开的。如果当前语言本来就没有自动弹，或者你把它关掉了，也可以随时按 `Ctrl+Space` 手动叫出补全。
@@ -214,7 +217,7 @@ npm run watch            # 边改边编译
 npm test                 # 单元测试和包信息检查
 npm run test:integration # 在隔离配置的真实 VS Code 里跑集成测试
 
-npx --yes @vscode/vsce package --allow-star-activation --out ..\fake-type-next-0.4.1.vsix
+npx --yes @vscode/vsce package --allow-star-activation --out ..\fake-type-next-0.4.2.vsix
 ```
 
 如果集成测试找不到 VS Code，可以手动告诉它在哪里：
@@ -224,7 +227,7 @@ $env:VSCODE_EXECUTABLE = "C:\Path\To\Microsoft VS Code\Code.exe"
 npm run test:integration
 ```
 
-当前测试基线是 57 项单元/包测试和 15 项真实扩展宿主集成测试，覆盖智能成对输入、原生补全、参数提示、预设候选优先、来源标签、完成锁定、撤销、重置、一键还原全部代码以及自动换行等情况。
+当前测试基线是 61 项单元/包测试和 16 项真实扩展宿主集成测试，覆盖智能成对输入、原生补全与慢提供器协同、成员访问、预设候选优先预选与接受、来源标签、完成锁定、撤销、重置、一键还原全部代码以及自动换行等情况。
 
 ### 命令面板里的入口
 
@@ -235,7 +238,7 @@ npm run test:integration
 - 预设按字符逐个输出；行首缩进按当前 Tab 宽度处理，`Tab` 字符逐个输出，连续空格按一组输出。支持 LF、CRLF、空格和制表符缩进；自动换行只影响显示，不会改变实际输出的文本。
 - 智能成对输入默认开启，只处理单个空光标下的 `(`、`[`、`{`、`"`、`'` 和 `` ` ``，并且只在预设里确实存在对应闭合符时补上另一半。词内撇号、转义引号、未闭合片段、多光标和替换选区都不会触发自动配对；演到由扩展补上的闭合符时会直接跳过它。关掉 `fakeType.autoClosePairs` 可恢复逐字符输出。
 - 内置的 `Tab`、`Enter` 接管只在扩展已启用、文件可编辑、已有映射，并且没有原生补全列表、行内建议、代码片段会话等需要 VS Code 自己处理的情况时生效。
-- 写入后自动请求补全的时机包括标识符、成员访问 `.`、`@`、`#`，以及输入 `(`、`,`、`<` 时的参数提示；是否真正显示由 VS Code、当前语言和编辑器设置决定。
+- 自动补全开启、单光标且输出普通标识符字符时，假打字会走 VS Code 原生输入路径以保留补全窗口并对齐原生过滤；标点、空白、多光标、自动配对以及关闭自动补全时仍由扩展直接写入。补全窗口里的 `Tab`、`Enter` 与方向键始终由 VS Code 处理，是否显示某个提供器的建议由 VS Code、当前语言和编辑器设置决定。
 - 映射内容、当前进度和终端预设会自动保存；重置进度只改“演到哪里”，不会删文档里已经出现的文字。
 - 一键还原只把当前文件里由假打字产生的片段替换为完整预设，连同仍在光标右侧的自动配对闭合符一起处理，文件里的其他内容保持不变；还原后会形成独立的撤销步骤，按 `Ctrl+Z` 可以回到还原前的状态。
 

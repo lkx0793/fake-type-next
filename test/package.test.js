@@ -18,7 +18,7 @@ test('package and lockfile share the fake-type-next identity and release version
     assert.equal(manifest.name, 'fake-type-next');
     assert.equal(manifest.displayName, 'Fake Type Next');
     assert.equal(manifest.publisher, 'fake-type-next');
-    assert.equal(manifest.version, '0.4.1');
+    assert.equal(manifest.version, '0.4.2');
     assert.equal(lockfile.name, manifest.name);
     assert.equal(lockfile.version, manifest.version);
     assert.equal(lockfile.packages[''].name, manifest.name);

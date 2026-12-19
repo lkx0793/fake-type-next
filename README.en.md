@@ -26,7 +26,7 @@ It is handy for recording demos, making tutorials and videos, or walking through
 
 You need **VS Code 1.80 or newer**.
 
-1. Open [Releases](https://github.com/lkx0793/fake-type-next/releases/latest) and download `fake-type-next-0.4.1.vsix`.
+1. Open [Releases](https://github.com/lkx0793/fake-type-next/releases/latest) and download `fake-type-next-0.4.2.vsix`.
 2. In VS Code, press `Ctrl+Shift+X` to open the Extensions view.
 3. Click the `...` button at the top right of the Extensions view and choose **Install from VSIX...**.
 4. Pick the downloaded file, then reload the window when prompted.
@@ -34,7 +34,7 @@ You need **VS Code 1.80 or newer**.
 Or install it from a terminal:
 
 ```bash
-code --install-extension fake-type-next-0.4.1.vsix --force
+code --install-extension fake-type-next-0.4.2.vsix --force
 ```
 
 ## Three steps to your first demo
@@ -85,11 +85,14 @@ When the name you are typing matches something that is coming up in your script,
 
 For example, if the next part of your script is `consoleReport` and you have typed `conso`, `consoleReport` will be the first suggestion. Press `Tab` or `Enter` to accept it, then keep tapping and the rest of the script continues from there.
 
+This priority works for top-level identifiers and for members after a dot. For instance, if your script contains `console.logZebra("demo")` and you type `console.lo`, the prepared `logZebra` stays first and highlighted while VS Code's own `log` and `timeLog` remain in the same list. Use the arrow keys to choose another item and `Tab` or `Enter` to accept it. If you accept a native suggestion, the extension recalibrates progress from the actual document; if you accept the prepared item, it inserts the full name and continues the script.
+
 By default, the list **does not show** a label saying "this came from the preset." It looks like an ordinary suggestion. If you want to tell them apart, turn on the source label in the settings described below.
 
 ### Once a suggestion popup is open, VS Code is in charge
 
 - At the right moments, the extension asks VS Code to show its own hints: the suggestion list, hints for function arguments, and gray inline suggestions when your editor supports them.
+- Ordinary identifier characters are typed through VS Code's native input path while fake typing. Once the suggestion list is open, it keeps filtering the complete list as more characters arrive instead of closing or getting stuck on stale results. If the language service briefly selects its own candidate on the first character after a dot, the extension reselects the prepared item before that keystroke finishes; you do not need to press `Ctrl+Space` again.
 - While the suggestion list or a snippet popup is on screen, `Tab` and `Enter` belong to VS Code. You can browse candidates, accept one with `Tab`, or start a new line with `Enter` as usual.
 - When a gray inline suggestion (ghost text) is showing, `Tab` accepts VS Code's suggestion first instead of moving your script forward.
 - Automatic hints are on by default. If your language does not pop them up on its own, or if you turned them off, you can always press `Ctrl+Space` to ask for suggestions manually.
@@ -214,7 +217,7 @@ npm run watch            # recompile as you edit
 npm test                 # unit tests and package metadata checks
 npm run test:integration # integration tests in an isolated real VS Code instance
 
-npx --yes @vscode/vsce package --allow-star-activation --out ..\fake-type-next-0.4.1.vsix
+npx --yes @vscode/vsce package --allow-star-activation --out ..\fake-type-next-0.4.2.vsix
 ```
 
 If the integration tests cannot find VS Code, point them at it explicitly:
@@ -224,7 +227,7 @@ $env:VSCODE_EXECUTABLE = "C:\Path\To\Microsoft VS Code\Code.exe"
 npm run test:integration
 ```
 
-The current baseline is 57 unit/package tests and 15 real extension-host integration tests. They cover smart auto-closing pairs, native suggestions, argument hints, prepared candidates coming first, the source label, the finished-state typing lock, undo, reset, restoring all code, and the automatic line-wrapping modes.
+The current baseline is 61 unit/package tests and 16 real extension-host integration tests. They cover smart auto-closing pairs, native suggestions and slow providers, member access, prepared candidates being preselected and accepted, the source label, the finished-state typing lock, undo, reset, restoring all code, and the automatic line-wrapping modes.
 
 ### Command Palette entries and small buttons
 
@@ -237,7 +240,7 @@ The sidebar also has small buttons for deleting a single mapping, resetting a ma
 - Prepared text is emitted character by character. Leading indentation follows the current Tab width: tab characters go out one at a time, while runs of spaces go out as a group. LF and CRLF line endings, tabs, and spaces are supported. Word wrap only changes how text looks on screen; it does not change the text that is written.
 - Smart auto-closing is on by default. It handles `(`, `[`, `{`, `"`, `'`, and `` ` `` only with a single empty cursor, and only inserts the closing half when the script actually contains a matching closer. Apostrophes inside words, escaped quotes, unclosed fragments, multiple cursors, and selection replacements are left alone. Playback steps over a closing character previously inserted by the extension. Turn off `fakeType.autoClosePairs` to return to plain character-by-character output.
 - The built-in `Tab` and `Enter` handling applies only when the extension is enabled, the file is editable and mapped, and no native suggestion list, inline suggestion, snippet session, or similar VS Code UI needs those keys.
-- It requests suggestions after writing an identifier or a member-access character such as `.`, `@`, or `#`. It requests argument hints after `(`, `,`, or `<`. Whether anything appears is up to VS Code, the current language, and your editor settings.
+- With automatic suggestions enabled, a single empty cursor, and an ordinary identifier character, fake typing uses VS Code's native input path so the suggestion widget stays open and follows native filtering. Punctuation, whitespace, multiple cursors, smart auto-pairs, and the automatic-suggestions-off mode still use direct writes by the extension. `Tab`, `Enter`, and the arrow keys always belong to VS Code while the suggestion widget is open. Whether a particular provider shows suggestions is up to VS Code, the current language, and your editor settings.
 - Mapping contents, current progress, and terminal presets are saved automatically. Resetting progress only changes how far along the playback is; it does not delete text already in the document.
 - Restoring all code replaces only the fake-typed fragment in the current file with the complete preset, including any auto-inserted closing characters still to the right of the caret, and leaves the rest of the file untouched. The restore is its own undo step, so `Ctrl+Z` returns to the state before it.
 

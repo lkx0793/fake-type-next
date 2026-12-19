@@ -42,7 +42,7 @@ async function safeCommand(command, ...args) {
 }
 
 async function hideOverlays() {
-    await safeCommand('editor.action.hideSuggestWidget');
+    await safeCommand('hideSuggestWidget');
     await safeCommand('editor.action.inlineSuggest.hide');
     await safeCommand('closeParameterHints');
     await sleep(80);
@@ -398,6 +398,59 @@ async function run() {
                     'manual Ctrl+Space equivalent should still work');
             } finally {
                 await extensionConfig.update('autoTriggerCompletions', true, vscode.ConfigurationTarget.Global);
+                await hideOverlays();
+            }
+        });
+
+        await test('continuous typing keeps one slow native completion request alive for automatic filtering', async () => {
+            const editor = await openFixture('sample.txt');
+            const preset = 'dataloaderSlow = 1;\n';
+            let calls = 0;
+            let cancelled = 0;
+            let resolved = 0;
+            const provider = vscode.languages.registerCompletionItemProvider({ language: 'plaintext' }, {
+                async provideCompletionItems(document, position, token) {
+                    calls++;
+                    token.onCancellationRequested(() => { cancelled++; });
+                    await new Promise(resolve => setTimeout(resolve, 180));
+                    if (!token.isCancellationRequested) {
+                        resolved++;
+                    }
+                    const item = new vscode.CompletionItem('dataloader', vscode.CompletionItemKind.Property);
+                    item.sortText = '0';
+                    return [item];
+                }
+            });
+            try {
+                await prepare(editor, preset);
+                // Every fake-typed character edits the document. The extension
+                // must request suggestions only for the first one; VS Code then
+                // filters the slow provider's result as the identifier grows.
+                await typeText('datalo');
+                await waitForText(editor.document, 'datalo');
+                await waitUntil(() => resolved >= 1, 'slow native completion result', 5000);
+                log(`slow completion calls=${calls} cancelled=${cancelled} resolved=${resolved}`);
+                assert.equal(calls, 1, 'one identifier prefix should issue one completion request');
+                assert.equal(cancelled, 0, 'later fake-typed characters must not cancel the in-flight request');
+
+                // The preset's own longer candidate is preselected; move to the
+                // second, native item and let VS Code accept it normally.
+                await vscode.commands.executeCommand('selectNextSuggestion');
+                await sleep(80);
+                const beforeAccept = editor.document.getText();
+                await vscode.commands.executeCommand('acceptSelectedSuggestion');
+                await waitUntil(() => editor.document.getText() !== beforeAccept,
+                    'native suggestion acceptance', 3000);
+                assert.equal(editor.document.getText(), 'dataloader',
+                    'the slow native completion should remain selectable after auto-filtering');
+
+                // Native acceptance advances preset progress; fake typing resumes
+                // with the next preset character instead of duplicating a prefix.
+                await sleep(120);
+                await typeText('S');
+                await waitForText(editor.document, 'dataloaderS');
+            } finally {
+                provider.dispose();
                 await hideOverlays();
             }
         });

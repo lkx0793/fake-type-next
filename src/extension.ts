@@ -10,7 +10,12 @@ import {
     normalizeStoredIndex,
     resolveTabSize
 } from './typing';
-import { CompletionAction, getCompletionAction, getPresetCompletion } from './completion';
+import {
+    CompletionAction,
+    getCompletionAction,
+    getPresetCompletion,
+    planSuggestRequest
+} from './completion';
 import {
     applyDocumentEol,
     normalizedOffsetToDocumentOffset,
@@ -114,19 +119,35 @@ function updateWebviewKeybinding() {
     }
 }
 
-// 假打字通过 editor.edit 插入文本，不会触发 VS Code 原生的 onDidType 流程，
-// 因此插入成功后需要主动请求对应的补全 UI。这里不等待命令完成，也不让补全
-// 失败影响输入队列；原生 Tab / Enter / 方向键继续由 VS Code 自己处理。
+// 标点、空白等字符通过 editor.edit 写入，不触发 VS Code 的 onDidType，
+// 因此写入后需要主动请求对应的补全 UI；自动补全开启时的普通标识符改走
+// 原生输入，让已打开的补全窗口持续过滤。这里不等待补全命令完成，也不让
+// 补全失败影响输入队列；原生 Tab / Enter / 方向键继续由 VS Code 自己处理。
+let completionSessionActive = false;
+// 原生输入在补全窗口已打开时继续过滤列表，但首次弹出时语言服务可能先完成、
+// 预选原生项；每个新的标识符上下文只静默重开一次，让同步返回的预设项重新
+// 获得预选，同时不按每个字符反复取消较慢的原生提供器。
+let presetRefreshScheduled = false;
+// editor.edit 也会触发 onDidChangeTextDocument；用它区分假打字自己的修改
+// 与原生补全接受、撤销、手动输入等外部修改，避免自己刚打开的补全会话
+// 被自己的文档事件误判为结束。
+let fakeEditInProgress = false;
+const fakeEditDocumentVersions = new Set<number>();
+let lastObservedDocumentVersion = 0;
+
 function requestCompletionUpdates(action: CompletionAction) {
     const run = (command: string, ...args: unknown[]) => {
         void Promise.resolve(vscode.commands.executeCommand(command, ...args))
-            .then(undefined, () => undefined);
+            .catch(() => undefined);
     };
 
     if (action.hideSuggestWidget) {
-        run('editor.action.hideSuggestWidget');
+        completionSessionActive = false;
+        run('hideSuggestWidget');
     }
-    if (action.triggerSuggest) {
+    const suggestPlan = planSuggestRequest(action, completionSessionActive);
+    completionSessionActive = suggestPlan.sessionActive;
+    if (suggestPlan.trigger) {
         run('editor.action.triggerSuggest', { auto: true });
     }
     if (action.triggerParameterHints) {
@@ -175,6 +196,7 @@ let lastMappedContext: boolean | undefined;
 
 function resetFileProgress(fileContent: FileContent) {
     fileContent.index = 0;
+    completionSessionActive = false;
     // 重置后从当前光标重新开始，不能继续用旧片段的锚点，
     // 否则下一次输入会立刻把进度同步回重置前的位置。
     fileContent.anchor = undefined;
@@ -552,6 +574,7 @@ class PasteAreaViewProvider implements vscode.WebviewViewProvider {
                         index: 0,
                         fileName: selectedTargetFile.fileName
                     });
+                    completionSessionActive = false;
                     saveData();
                     enabled = true;
                     updateStatusBar();
@@ -575,6 +598,10 @@ class PasteAreaViewProvider implements vscode.WebviewViewProvider {
 
                 case 'toggle':
                     enabled = !enabled;
+                    completionSessionActive = false;
+                    if (!enabled) {
+                        void vscode.commands.executeCommand('hideSuggestWidget').then(undefined, () => undefined);
+                    }
                     // 恢复启用时，同步检测已输入的内容
                     if (enabled) {
                         syncContentIndex();
@@ -1184,6 +1211,9 @@ export function activate(context: vscode.ExtensionContext) {
     // 监听编辑器切换
     context.subscriptions.push(
         vscode.window.onDidChangeActiveTextEditor(() => {
+            lastObservedDocumentVersion = -1;
+            completionSessionActive = false;
+            presetRefreshScheduled = false;
             updateStatusBar();
         })
     );
@@ -1200,7 +1230,14 @@ export function activate(context: vscode.ExtensionContext) {
             if (!editor || event.document !== editor.document) {
                 return;
             }
+            const recordedFakeEdit = fakeEditDocumentVersions.delete(event.document.version);
+            lastObservedDocumentVersion = event.document.version;
+            const isFakeEdit = fakeEditInProgress || recordedFakeEdit;
             syncContentIndex();
+            if (!isFakeEdit) {
+                completionSessionActive = false;
+                presetRefreshScheduled = false;
+            }
         })
     );
 
@@ -1222,9 +1259,18 @@ export function activate(context: vscode.ExtensionContext) {
             // 因此以光标前文档里真实存在的标识符前缀为准，而不是只看 index。
             const linePrefix = document.lineAt(position.line).text.slice(0, position.character);
             const typedPrefix = linePrefix.match(/[\p{L}\p{N}\p{M}_$\u200C\u200D]+$/u)?.[0] ?? '';
-            const candidate = getPresetCompletion(fileContent.content, fileContent.index, typedPrefix);
+            let candidate = getPresetCompletion(fileContent.content, fileContent.index, typedPrefix);
+            if (!candidate && !typedPrefix) {
+                // 标点本身不触发 onDidChangeTextDocument 的同步时，内部 index
+                // 可能仍停在 `.` 之前。向前看一拍，才能立刻提供紧接着的成员名；
+                // 若这里返回空列表，VS Code 不会再为后续成员前缀询问本提供器。
+                candidate = getPresetCompletion(fileContent.content, fileContent.index + 1, typedPrefix);
+            }
             if (!candidate) {
-                return [];
+                // 刚输入 `.` 时内部进度可能还落后文档一拍，此刻拿不到成员名。
+                // 不能把空结果声明为“完整”，否则 VS Code 会记住该提供器本轮
+                // 已无更多结果，接下来输入成员前缀时就不会再询问它。
+                return new vscode.CompletionList([], true);
             }
 
             // 只替换光标前正在输入的标识符前缀，文件原有的前文一律保留。
@@ -1243,8 +1289,13 @@ export function activate(context: vscode.ExtensionContext) {
 
             const item = new vscode.CompletionItem(candidate.label, vscode.CompletionItemKind.Text);
             item.insertText = candidate.label;
-            item.filterText = candidate.label;
-            item.range = range;
+            // 过滤文本只包含当前已经输入的标识符前缀：它与补全查询完全相等，
+            // 因此即使原生候选中存在更短的精确词（例如 lo 对 log），预设项仍能
+            // 获得最高匹配分并保持预选。列表标记为不完整，后续字符到来时
+            // VS Code 会用新的前缀重新请求本提供器，插入文本仍是完整候选名。
+            item.filterText = candidate.prefix || candidate.label;
+            // 显式提供当前完整假打前缀的范围。若依赖缺省范围，重开补全列表后
+            // 可能只高亮预设项而无法真正替换当前标识符前缀。
             // 来源标注默认隐藏。仍保留同一个补全项、排序和预选行为；用户需要
             // 区分预设建议和语言服务建议时，可在设置中打开来源标注。
             const showLabel = vscode.workspace
@@ -1257,7 +1308,8 @@ export function activate(context: vscode.ExtensionContext) {
             // 使用比常见语言服务（数字、字母排序键）更早的排序键并请求预选。
             item.sortText = `\u0000${candidate.label.toLowerCase()}`;
             item.preselect = true;
-            return [item];
+            item.range = range;
+            return new vscode.CompletionList([item], true);
         }
     };
 
@@ -1276,7 +1328,6 @@ export function activate(context: vscode.ExtensionContext) {
     };
     registerCompletionLanguages(['plaintext', 'typescript', 'javascript', 'typescriptreact', 'javascriptreact']);
     Promise.resolve(vscode.languages.getLanguages()).then(registerCompletionLanguages, () => undefined);
-
     // 删除映射
     context.subscriptions.push(
         vscode.commands.registerCommand('fakeType.deleteMapping', async (item: TreeItem) => {
@@ -1293,6 +1344,7 @@ export function activate(context: vscode.ExtensionContext) {
 
             if (confirm === '确认删除') {
                 fileContents.delete(filePath);
+                completionSessionActive = false;
                 saveData(); // 保存到持久存储
                 treeDataProvider.refresh();
                 updateStatusBar();
@@ -1466,6 +1518,10 @@ export function activate(context: vscode.ExtensionContext) {
     context.subscriptions.push(
         vscode.commands.registerCommand('fakeType.toggle', () => {
             enabled = !enabled;
+            completionSessionActive = false;
+            if (!enabled) {
+                void vscode.commands.executeCommand('hideSuggestWidget').then(undefined, () => undefined);
+            }
             // 恢复启用时，同步检测已输入的内容
             if (enabled) {
                 syncContentIndex();
@@ -1491,6 +1547,7 @@ export function activate(context: vscode.ExtensionContext) {
             if (clipboardText) {
                 const filePath = editor.document.uri.toString();
                 const fileName = editor.document.fileName.split(/[/\\]/).pop() || '未知';
+                completionSessionActive = false;
                 fileContents.set(filePath, {
                     content: normalizeLineEndings(clipboardText),
                     index: 0,
@@ -1634,6 +1691,8 @@ export function activate(context: vscode.ExtensionContext) {
                 let success = true;
                 let autoClosedCloser: string | undefined;
                 let skippedCloser = false;
+                let useNativeTyping = false;
+                let autoTriggerEnabled = false;
 
                 if (canPair) {
                     const pending = fileContent.pendingClosers ?? [];
@@ -1664,16 +1723,52 @@ export function activate(context: vscode.ExtensionContext) {
                     const caretOffsetBefore = autoClosedCloser
                         ? editor.document.offsetAt(editor.selection.active)
                         : 0;
-                    // 插入预备内容
-                    success = await editor.edit(editBuilder => {
-                        for (const selection of editor.selections) {
-                            if (selection.isEmpty) {
-                                editBuilder.insert(selection.start, textToInsert);
-                            } else {
-                                editBuilder.replace(selection, textToInsert);
-                            }
+                    // 补全窗口已经打开时，后续标识符字符改走 VS Code 的原生输入
+                    // 命令。它产生键盘来源的光标移动，原生建议可以继续过滤；直接
+                    // editor.edit 会被 VS Code 视为程序化改文档并关闭整个补全窗口。
+                    autoTriggerEnabled = vscode.workspace
+                        .getConfiguration('fakeType')
+                        .get<boolean>('autoTriggerCompletions', true);
+                    useNativeTyping = autoTriggerEnabled
+                        && !autoClosedCloser
+                        && unit.kind === 'text'
+                        && editor.selections.length === 1
+                        && editor.selection.isEmpty
+                        && /^[\p{L}\p{N}\p{M}_$]+$/u.test(unit.text);
+                    if (useNativeTyping) {
+                        fakeEditInProgress = true;
+                        try {
+                            await vscode.commands.executeCommand('default:type', { text: insertText });
+                            success = true;
+                        } catch {
+                            success = false;
+                        } finally {
+                            fakeEditInProgress = false;
                         }
-                    }, { undoStopBefore: false, undoStopAfter: false });
+                    } else {
+                        // 插入预备内容
+                        fakeEditInProgress = true;
+                        try {
+                            success = await editor.edit(editBuilder => {
+                                for (const selection of editor.selections) {
+                                    if (selection.isEmpty) {
+                                        editBuilder.insert(selection.start, textToInsert);
+                                    } else {
+                                        editBuilder.replace(selection, textToInsert);
+                                    }
+                                }
+                            }, { undoStopBefore: false, undoStopAfter: false });
+                        } finally {
+                            fakeEditInProgress = false;
+                        }
+                    }
+                    if (success) {
+                        // edit 事件异步到达，期间可能已有下一次编辑；按版本号逐个
+                        // 识别自己的修改，不能只记最后一个版本。
+                        if (editor.document.version !== lastObservedDocumentVersion) {
+                            fakeEditDocumentVersions.add(editor.document.version);
+                        }
+                    }
 
                     if (success && autoClosedCloser) {
                         const insidePair = editor.document.positionAt(caretOffsetBefore + insertText.length);
@@ -1700,13 +1795,55 @@ export function activate(context: vscode.ExtensionContext) {
                     vscode.TextEditorRevealType.Default
                 );
 
-                const editorConfig = vscode.workspace.getConfiguration('editor', editor.document);
-                requestCompletionUpdates(getCompletionAction(unit, {
-                    autoTrigger: fakeTypeConfig.get<boolean>('autoTriggerCompletions', true),
-                    quickSuggestions: editorConfig.get('quickSuggestions'),
-                    parameterHints: editorConfig.get('parameterHints.enabled'),
-                    inlineSuggestions: editorConfig.get('inlineSuggest.enabled')
-                }));
+                if (useNativeTyping && success && autoTriggerEnabled && !presetRefreshScheduled) {
+                    const caret = editor.selection.active;
+                    const lineText = editor.document.lineAt(caret.line).text;
+                    const typedPrefix = lineText.slice(0, caret.character)
+                        .match(/[\p{L}\p{N}\p{M}_$\u200C\u200D]+$/u)?.[0] ?? '';
+                    const prefixStart = caret.character - typedPrefix.length;
+                    const isMemberCompletion = typedPrefix.length > 0
+                        && prefixStart > 0
+                        && lineText[prefixStart - 1] === '.';
+                    const candidate = getPresetCompletion(fileContent.content, fileContent.index, typedPrefix);
+                    if (isMemberCompletion && candidate && candidate.prefix === typedPrefix) {
+                        presetRefreshScheduled = true;
+                        const documentUri = editor.document.uri.toString();
+                        // 等待首字符的原生 onDidType 完成首次弹出后，立即静默重开
+                        // 一次。必须在本字符的输入命令返回前完成，避免紧接着的
+                        // Tab/Enter 抢在预选刷新之前接受了原生候选项。之后的所有
+                        // 字符仍由原生输入路径增量过滤整个列表。
+                        try {
+                            const current = vscode.window.activeTextEditor;
+                            const stillEnabled = vscode.workspace
+                                .getConfiguration('fakeType', editor.document)
+                                .get<boolean>('autoTriggerCompletions', true);
+                            if (enabled && stillEnabled && presetRefreshScheduled
+                                && current && current.document === editor.document
+                                && editor.document.uri.toString() === documentUri) {
+                                await vscode.commands.executeCommand('hideSuggestWidget');
+                                if (enabled && presetRefreshScheduled && !current.document.isClosed) {
+                                    await vscode.commands.executeCommand('editor.action.triggerSuggest', { auto: true });
+                                    if (presetRefreshScheduled) {
+                                        completionSessionActive = true;
+                                    }
+                                }
+                            }
+                        } catch {
+                            presetRefreshScheduled = false;
+                        }
+                    }
+                }
+
+                if (!(useNativeTyping && success)) {
+                    presetRefreshScheduled = false;
+                    const editorConfig = vscode.workspace.getConfiguration('editor', editor.document);
+                    requestCompletionUpdates(getCompletionAction(unit, {
+                        autoTrigger: fakeTypeConfig.get<boolean>('autoTriggerCompletions', true),
+                        quickSuggestions: editorConfig.get('quickSuggestions'),
+                        parameterHints: editorConfig.get('parameterHints.enabled'),
+                        inlineSuggestions: editorConfig.get('inlineSuggest.enabled')
+                    }));
+                }
 
                 const finished = fileContent.index >= fileContent.content.length;
 
