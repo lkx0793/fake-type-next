@@ -229,7 +229,7 @@
   "scripts": {
     "vscode:prepublish": "npm run compile",
     "compile": "tsc -p ./",
-    "test": "npm run compile && node --test test/typing.test.js test/sync.test.js test/completion.test.js test/package.test.js",
+    "test": "npm run compile && node --test test/typing.test.js test/sync.test.js test/completion.test.js test/package.test.js test/mapping.test.js",
     "test:integration": "node test/integration/run.js",
     "watch": "tsc -watch -p ./"
   },
