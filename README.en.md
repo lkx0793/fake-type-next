@@ -45,6 +45,8 @@ code --install-extension fake-type-next-0.4.2.vsix --force
 2. In the code mapping section, click **选择** (Choose) to pick the file you want to type into. If that file is already open, you can click **当前** (Current) instead.
 3. Paste the code you want to show into the text box and click **保存** (Save).
 
+To revise a saved script, click **编辑已保存稿件** (Edit saved script) and pick its file by path. **当前** (Current) and **选择** (Choose) also load the saved script for a mapped file. Saving changes resets only that script's progress and leaves the target file untouched. Saving without changes keeps your progress. If you have unsaved edits, you can cancel the switch and keep editing.
+
 ### 2. Open the file and start tapping
 
 Open the file you picked and put the cursor where the code should begin to appear. Check that the sidebar shows a green dot and **已启用** (Enabled), then tap keys just as you normally would.
@@ -227,7 +229,7 @@ $env:VSCODE_EXECUTABLE = "C:\Path\To\Microsoft VS Code\Code.exe"
 npm run test:integration
 ```
 
-The current baseline is 61 unit/package tests and 16 real extension-host integration tests. They cover smart auto-closing pairs, native suggestions and slow providers, member access, prepared candidates being preselected and accepted, the source label, the finished-state typing lock, undo, reset, restoring all code, and the automatic line-wrapping modes.
+The current baseline is 71 unit/package tests and 16 real extension-host integration tests. They cover saved script editing and draft protection, smart auto-closing pairs, native suggestions and slow providers, member access, prepared candidates being preselected and accepted, the source label, the finished-state typing lock, undo, reset, restoring all code, and the automatic line-wrapping modes.
 
 ### Command Palette entries and small buttons
 

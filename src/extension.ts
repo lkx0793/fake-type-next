@@ -312,9 +312,6 @@ async function restoreFileContent(
     return true;
 }
 
-// 当前选中的目标文件
-let selectedTargetFile: { uri: vscode.Uri; fileName: string } | null = null;
-
 // 存储数据的 key
 const STORAGE_KEY = 'fakeType.fileContents';
 const TERMINAL_STORAGE_KEY = 'fakeType.terminalCommands';
@@ -497,11 +494,47 @@ class TerminalTreeItem extends vscode.TreeItem {
     }
 }
 
+type TargetAction = 'selectFile' | 'selectActiveFile' | 'editMapping';
+type MappingAction =
+    | { type: TargetAction; filePath?: string; dirty: boolean }
+    | { type: 'saveContent'; filePath?: string; content: string }
+    | { type: 'pasteFromClipboard' };
+
 // WebView 提供者 - 粘贴区
 class PasteAreaViewProvider implements vscode.WebviewViewProvider {
     public static readonly viewType = 'fakeTypePasteArea';
 
     constructor(private readonly _extensionUri: vscode.Uri) {}
+
+    private async pickTarget(type: TargetAction) {
+        if (type === 'selectActiveFile') {
+            return vscode.window.activeTextEditor?.document.uri;
+        }
+        if (type === 'selectFile') {
+            const files = await vscode.window.showOpenDialog({
+                canSelectMany: false,
+                canSelectFolders: false,
+                openLabel: '选择目标文件',
+                title: '选择要映射的文件'
+            });
+            return files?.[0];
+        }
+
+        const items = Array.from(fileContents, ([key, mapping]) => {
+            const uri = vscode.Uri.parse(key);
+            const description = uri.scheme === 'file' ? uri.fsPath : uri.toString(true);
+            return { label: mapping.fileName, description, uri };
+        });
+        if (!items.length) {
+            void vscode.window.showInformationMessage('还没有保存的稿件。');
+            return;
+        }
+        const item = await vscode.window.showQuickPick(items, {
+            placeHolder: '选择要编辑的稿件',
+            matchOnDescription: true
+        });
+        return item?.uri;
+    }
 
     public resolveWebviewView(
         webviewViewParam: vscode.WebviewView,
@@ -517,84 +550,112 @@ class PasteAreaViewProvider implements vscode.WebviewViewProvider {
 
         webviewView.webview.html = this._getHtmlContent();
 
-        // 当 WebView 变为可见时刷新快捷键
-        webviewView.onDidChangeVisibility(() => {
-            if (webviewView?.visible) {
+        const { webview } = webviewViewParam;
+        let target: { uri: vscode.Uri; fileName: string; saved?: FileContent } | undefined;
+
+        // 选择、粘贴和保存共用同一份草稿。在本次操作结束前不允许切换目标。
+        const editMapping = async (data: MappingAction) => {
+            if (data.type === 'pasteFromClipboard') {
+                const content = await vscode.env.clipboard.readText();
+                return content ? { type: 'setContent', content } : undefined;
+            }
+
+            if (data.type === 'saveContent') {
+                if (!target || data.filePath !== target.uri.toString()) return;
+                const content = normalizeLineEndings(data.content ?? '');
+                if (!content.trim()) {
+                    void vscode.window.showWarningMessage('稿件不能为空，未保存修改。');
+                    return;
+                }
+                const { uri, fileName, saved } = target;
+                const filePath = uri.toString();
+                // 进度变化不会替换对象，删除或从其他入口覆盖映射则会。
+                if (fileContents.get(filePath) !== saved) {
+                    void vscode.window.showWarningMessage('映射已更改或删除，未保存修改。请重新选择目标文件。');
+                    return;
+                }
+                if (content !== saved?.content) {
+                    fileContents.set(filePath, { content, index: 0, fileName });
+                    completionSessionActive = false;
+                    saveData();
+                    if (!saved) enabled = true;
+                    updateStatusBar();
+                    treeDataProvider.refresh();
+                }
+                target = undefined;
+                if (!saved) {
+                    try {
+                        const doc = await vscode.workspace.openTextDocument(uri);
+                        await vscode.window.showTextDocument(doc);
+                    } catch {
+                        void vscode.window.showWarningMessage('稿件已保存，但未能打开目标文件。');
+                    }
+                }
+                return { type: 'clear' };
+            }
+
+            const uri = await this.pickTarget(data.type);
+            if (!uri) return;
+            const filePath = uri.toString();
+            const saved = fileContents.get(filePath);
+            if (data.type === 'editMapping' && !saved) {
+                void vscode.window.showWarningMessage('所选稿件已删除。');
+                return;
+            }
+            if (target && data.filePath === filePath && target.saved === saved) return;
+
+            // 先粘贴再选文件，或删除映射后重新选择同一文件，都保留未保存的草稿。
+            const keepDraft = !saved && (!data.filePath || (data.filePath === filePath && data.dirty));
+            if (data.dirty && !keepDraft) {
+                const discard = await vscode.window.showWarningMessage(
+                    '当前稿件尚未保存，切换后将丢弃修改。', { modal: true }, '放弃修改'
+                );
+                if (discard !== '放弃修改') return;
+            }
+            const fileName = saved?.fileName || path.basename(uri.fsPath) || '未知文件';
+            target = { uri, fileName, saved };
+            return {
+                type: 'fileSelected', fileName, filePath,
+                content: keepDraft ? undefined : saved?.content ?? ''
+            };
+        };
+
+        // 隐藏的 WebView 可能丢弃消息。结果和解锁一起发送，避免界面和目标文件不一致。
+        let pendingReply: { type: 'mappingReady'; result: Awaited<ReturnType<typeof editMapping>> } | undefined;
+        const sendReply = async () => {
+            if (!pendingReply) return;
+            const reply = pendingReply;
+            pendingReply = undefined;
+            // 等待投递期间可能已切回侧栏。仍可见时重试一次，否则等下次显示。
+            for (let attempt = 0; attempt < 2 && webviewViewParam.visible; attempt++) {
+                if (await webview.postMessage(reply)) return;
+            }
+            pendingReply = reply;
+        };
+        webviewViewParam.onDidChangeVisibility(() => {
+            if (webviewViewParam.visible) {
+                void sendReply();
                 updateWebviewKeybinding();
             }
         });
 
         // 处理来自 WebView 的消息
-        webviewView.webview.onDidReceiveMessage(async (data) => {
+        webview.onDidReceiveMessage(async (data) => {
             switch (data.type) {
                 case 'selectFile':
-                    const files = await vscode.window.showOpenDialog({
-                        canSelectMany: false,
-                        canSelectFolders: false,
-                        openLabel: '选择目标文件',
-                        title: '选择要映射的文件'
-                    });
-                    if (files && files.length > 0) {
-                        const file = files[0];
-                        const fileName = file.fsPath.split(/[/\\]/).pop() || '未知文件';
-                        selectedTargetFile = { uri: file, fileName };
-                        webviewView?.webview.postMessage({
-                            type: 'fileSelected',
-                            fileName: fileName
-                        });
+                case 'selectActiveFile':
+                case 'editMapping':
+                case 'saveContent':
+                case 'pasteFromClipboard': {
+                    let result;
+                    try {
+                        result = await editMapping(data);
+                    } finally {
+                        pendingReply = { type: 'mappingReady', result };
+                        await sendReply();
                     }
-                    break;
-
-                case 'selectActiveFile': {
-                    const editor = vscode.window.activeTextEditor;
-                    if (!editor) {
-                        return;
-                    }
-                    const file = editor.document.uri;
-                    const fileName = editor.document.fileName.split(/[/\\]/).pop() || '未知文件';
-                    selectedTargetFile = { uri: file, fileName };
-                    webviewView?.webview.postMessage({
-                        type: 'fileSelected',
-                        fileName
-                    });
                     break;
                 }
-
-                case 'saveContent':
-                    if (!selectedTargetFile) {
-                        return;
-                    }
-                    const content = normalizeLineEndings(data.content ?? '');
-                    if (!content || !content.trim()) {
-                        return;
-                    }
-                    const filePath = selectedTargetFile.uri.toString();
-                    fileContents.set(filePath, {
-                        content: content,
-                        index: 0,
-                        fileName: selectedTargetFile.fileName
-                    });
-                    completionSessionActive = false;
-                    saveData();
-                    enabled = true;
-                    updateStatusBar();
-                    treeDataProvider.refresh();
-                    // 清空并打开目标文件
-                    webviewView?.webview.postMessage({ type: 'clear' });
-                    const doc = await vscode.workspace.openTextDocument(selectedTargetFile.uri);
-                    await vscode.window.showTextDocument(doc);
-                    selectedTargetFile = null;
-                    break;
-
-                case 'pasteFromClipboard':
-                    const clipboardText = await vscode.env.clipboard.readText();
-                    if (clipboardText) {
-                        webviewView?.webview.postMessage({
-                            type: 'setContent',
-                            content: clipboardText
-                        });
-                    }
-                    break;
 
                 case 'toggle':
                     enabled = !enabled;
@@ -661,6 +722,10 @@ class PasteAreaViewProvider implements vscode.WebviewViewProvider {
         }
         .section {
             margin-bottom: 12px;
+        }
+        fieldset {
+            min-width: 0;
+            border: 0;
         }
         .label {
             font-size: 11px;
@@ -824,29 +889,34 @@ class PasteAreaViewProvider implements vscode.WebviewViewProvider {
     <div class="shortcut-hint">快捷键: <span id="keybindingText">Ctrl+F2</span> (<span class="shortcut-link" onclick="openKeybindings()">修改</span>)</div>
     <div class="shortcut-hint">还原全部代码: <span id="restoreKeybindingText">Ctrl+Alt+Shift+R</span> (<span class="shortcut-link" onclick="openKeybindings('fakeType.restoreAll')">修改</span>)</div>
 
+    <fieldset id="mappingEditor" aria-label="代码映射">
     <div class="section" style="margin-top: 12px;">
         <div class="label">1. 选择目标文件</div>
         <div class="file-select">
             <div class="file-name placeholder" id="fileName">未选择文件</div>
-            <button class="secondary" onclick="selectActiveFile()" title="使用当前打开的编辑器文件">当前</button>
-            <button onclick="selectFile()">选择</button>
+            <button class="secondary" onclick="mappingAction('selectActiveFile')" title="使用当前打开的编辑器文件">当前</button>
+            <button onclick="mappingAction('selectFile')">选择</button>
+        </div>
+        <div class="buttons">
+            <button class="secondary" onclick="mappingAction('editMapping')">编辑已保存稿件</button>
         </div>
     </div>
 
     <div class="section">
-        <div class="label">2. 粘贴预备内容</div>
+        <div class="label">2. 粘贴或编辑预备内容</div>
         <div class="textarea-container">
             <textarea id="content" placeholder="在此粘贴要演示的代码...&#10;支持多行、保留格式"></textarea>
             <div class="char-count"><span id="charCount">0</span> 字符</div>
         </div>
         <div class="buttons">
-            <button class="secondary" onclick="pasteFromClipboard()">📋 粘贴</button>
-            <button onclick="saveContent()">✅ 保存</button>
+            <button class="secondary" onclick="mappingAction('pasteFromClipboard')">📋 粘贴</button>
+            <button onclick="mappingAction('saveContent')">✅ 保存</button>
         </div>
     </div>
+    </fieldset>
 
     <div class="tip">
-        💡 保存后，在目标文件中随便打字就会输出这里的内容。映射会自动保存，重启后仍然有效。
+        💡 在目标文件中打字即可输出已保存的稿件。修改后保存只重置这份稿件的进度，不改动文件里的文字。
     </div>
 
     <script>
@@ -854,6 +924,9 @@ class PasteAreaViewProvider implements vscode.WebviewViewProvider {
         const fileNameEl = document.getElementById('fileName');
         const contentEl = document.getElementById('content');
         const charCountEl = document.getElementById('charCount');
+        const mappingEditor = document.getElementById('mappingEditor');
+        let filePath;
+        let originalContent = '';
         const statusDot = document.getElementById('statusDot');
         const statusText = document.getElementById('statusText');
         const toggleBtn = document.getElementById('toggleBtn');
@@ -862,22 +935,12 @@ class PasteAreaViewProvider implements vscode.WebviewViewProvider {
             charCountEl.textContent = contentEl.value.length;
         });
 
-        function selectFile() {
-            vscode.postMessage({ type: 'selectFile' });
-        }
-
-        function selectActiveFile() {
-            vscode.postMessage({ type: 'selectActiveFile' });
-        }
-
-        function pasteFromClipboard() {
-            vscode.postMessage({ type: 'pasteFromClipboard' });
-        }
-
-        function saveContent() {
-            vscode.postMessage({ 
-                type: 'saveContent', 
-                content: contentEl.value 
+        function mappingAction(type) {
+            if (mappingEditor.disabled) return;
+            mappingEditor.disabled = true;
+            vscode.postMessage({
+                type, filePath, dirty: contentEl.value !== originalContent,
+                content: type === 'saveContent' ? contentEl.value : undefined
             });
         }
 
@@ -909,19 +972,34 @@ class PasteAreaViewProvider implements vscode.WebviewViewProvider {
         const restoreKeybindingText = document.getElementById('restoreKeybindingText');
 
         window.addEventListener('message', event => {
-            const message = event.data;
+            let message = event.data;
+            if (message.type === 'mappingReady') {
+                mappingEditor.disabled = false;
+                if (!message.result) return;
+                message = message.result;
+            }
             switch (message.type) {
                 case 'fileSelected':
+                    filePath = message.filePath;
+                    originalContent = message.content ?? '';
                     fileNameEl.textContent = message.fileName;
+                    fileNameEl.title = filePath;
                     fileNameEl.classList.remove('placeholder');
+                    if (message.content !== undefined) {
+                        contentEl.value = originalContent;
+                        charCountEl.textContent = contentEl.value.length;
+                    }
                     break;
                 case 'setContent':
                     contentEl.value = message.content;
-                    charCountEl.textContent = message.content.length;
+                    charCountEl.textContent = contentEl.value.length;
                     break;
                 case 'clear':
+                    filePath = undefined;
+                    originalContent = '';
                     contentEl.value = '';
                     charCountEl.textContent = '0';
+                    fileNameEl.title = '';
                     fileNameEl.textContent = '未选择文件';
                     fileNameEl.classList.add('placeholder');
                     break;
@@ -1172,7 +1250,9 @@ export function activate(context: vscode.ExtensionContext) {
     context.subscriptions.push(
         vscode.window.registerWebviewViewProvider(
             PasteAreaViewProvider.viewType,
-            pasteAreaProvider
+            pasteAreaProvider,
+            // 切换侧栏时保留编辑中的稿件，不将草稿写入持久存储。
+            { webviewOptions: { retainContextWhenHidden: true } }
         )
     );
 
